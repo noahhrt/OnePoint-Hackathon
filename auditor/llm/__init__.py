@@ -1,5 +1,5 @@
-"""LLM providers behind one interface (see base.py): three hosted ones with the user's key,
-and a local model through Ollama.
+"""LLM providers behind one interface (see base.py): four hosted ones with the user's key or
+token (Claude, ChatGPT, Gemini, GitHub Copilot), and a local model through Ollama.
 
     client = make_client("anthropic", api_key, model=None)   # None: the provider's default model
     client.list_models()
@@ -13,6 +13,7 @@ import os
 from typing import Any
 
 from auditor.llm.anthropic import AnthropicClient
+from auditor.llm.copilot import CopilotClient
 from auditor.llm.base import (AuthError, LLMClient, LLMError, LLMUnavailable, Message, ModelNotFound,
                               RateLimited)
 from auditor.llm.gemini import GeminiClient
@@ -23,6 +24,7 @@ PROVIDERS: dict[str, type[LLMClient]] = {
     "anthropic": AnthropicClient,
     "openai": OpenAIClient,
     "gemini": GeminiClient,
+    "copilot": CopilotClient,
     "ollama": OllamaClient,
 }
 
@@ -31,6 +33,7 @@ DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-5-5",
     "openai": "gpt-5.4-mini",
     "gemini": "gemini-3.5-flash",
+    "copilot": "auto",               # Copilot picks the model; any model of the user's plan can be chosen
     "ollama": "qwen2.5:7b",
 }
 
@@ -39,6 +42,7 @@ ENV_VARS = {
     "anthropic": "ANTHROPIC_API_KEY",
     "openai": "OPENAI_API_KEY",
     "gemini": "GEMINI_API_KEY",
+    "copilot": "COPILOT_GITHUB_TOKEN",  # fine-grained GitHub token (github_pat_...) with a Copilot subscription
 }
 
 

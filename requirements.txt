@@ -1,4 +1,6 @@
-# Core agent: Python 3.10+ standard library only (providers are called over HTTPS with urllib).
+# Python 3.11+. Claude, ChatGPT, Gemini and Ollama are called over HTTP with the standard library;
+# GitHub Copilot goes through its official SDK.
+github-copilot-sdk
 # Web API:
 fastapi>=0.110
 uvicorn>=0.29
