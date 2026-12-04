@@ -1,11 +1,15 @@
-"""A scripted stand-in for Ollama: no model needed to test the agents."""
+"""A scripted stand-in for an LLM provider: no key, no network, no cost."""
 import json
 
 
 class ScriptedClient:
-    """Returns the given steps in order for ReAct calls (format=...), and `summary` otherwise."""
+    """Returns the given steps in order for ReAct calls (schema=...), and `summary` otherwise."""
 
-    def __init__(self, steps=None, summary="Synthèse de test.", models=("qwen2.5:7b",), error=None):
+    provider = "fake"
+    label = "Fake"
+
+    def __init__(self, steps=None, summary="Synthèse de test.", models=("fake-model",), error=None):
+        self.model = "fake-model"
         self.steps = list(steps or [])
         self.summary = summary
         self.models = list(models)
@@ -17,14 +21,14 @@ class ScriptedClient:
             raise self.error
         return self.models
 
-    def has_model(self, name):
-        return name in self.list_models()
+    def check(self):
+        self.list_models()
 
-    def chat(self, model, messages, format=None, **kwargs):
+    def chat(self, messages, schema=None):
         self.calls.append(messages)
         if self.error:
             raise self.error
-        if format is None:
+        if schema is None:
             return self.summary
         if not self.steps:
             return json.dumps({"thought": "done", "action": "answer", "input": "Fin."})

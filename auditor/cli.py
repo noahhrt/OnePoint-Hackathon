@@ -1,4 +1,9 @@
-"""Command line: python -m auditor <folder | archive.zip | https://git-url> [options]."""
+"""Command line: python -m auditor <folder | archive.zip | https://git-url> [options].
+
+The API key is read from the provider's environment variable (ANTHROPIC_API_KEY,
+OPENAI_API_KEY or GEMINI_API_KEY), never from an argument: arguments end up in the
+shell history and in the process list. --provider ollama uses a local model, no key.
+"""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +15,7 @@ from pathlib import Path
 from auditor.agents import Auditor
 from auditor.config import ConfigError, load_config
 from auditor.findings import AXES
+from auditor.llm import ENV_VARS, PROVIDERS, AuthError, key_from_env, make_client
 from auditor.repo import Repo, RepoError, clone, extract_zip
 from auditor.report import to_markdown
 
@@ -28,8 +34,8 @@ def open_repo(target: str, workdir: Path) -> tuple[Repo, str]:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="auditor", description="Audit d'un dépôt : accessibilité, sécurité, Green IT.")
     p.add_argument("target", help="dossier, archive .zip ou URL https:// d'un dépôt Git")
-    p.add_argument("--model", help="modèle Ollama (défaut : qwen2.5:7b)")
-    p.add_argument("--host", help="serveur Ollama")
+    p.add_argument("--provider", choices=list(PROVIDERS), help="fournisseur du modèle (défaut : anthropic)")
+    p.add_argument("--model", help="modèle du fournisseur (défaut : le modèle recommandé du fournisseur)")
     p.add_argument("--config", type=Path, help="fichier de configuration JSON")
     p.add_argument("--no-llm", action="store_true", help="sans agent (scanners des axes seuls)")
     p.add_argument("--axes", help="axes à auditer, ex. security,green")
@@ -40,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     try:
-        config = load_config(args.config, model=args.model, host=args.host, max_steps=args.max_steps,
+        config = load_config(args.config, provider=args.provider, model=args.model, max_steps=args.max_steps,
                              axes=args.axes.split(",") if args.axes else None)
     except ConfigError as e:
         print(f"Erreur de configuration : {e}", file=sys.stderr)
@@ -51,6 +57,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Axe(s) inconnu(s) : {', '.join(bad)} (choix : {', '.join(AXES)})", file=sys.stderr)
         return 2
 
+    client = None
+    if config.llm:
+        try:
+            client = make_client(config.provider, key_from_env(config.provider), config.model,
+                                 **config.client_options())
+        except AuthError:
+            env = ENV_VARS[config.provider]
+            print(f"Clé API manquante : définissez la variable d'environnement {env} (ex. export {env}=...), "
+                  "utilisez le modèle local (--provider ollama), ou --no-llm.", file=sys.stderr)
+            return 2
+        print(f"{DIM}Agents : {client.label} · {client.model}{RESET}")
+
     with tempfile.TemporaryDirectory(prefix="auditor-") as tmp:
         try:
             repo, name = open_repo(args.target, Path(tmp))
@@ -59,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         report = None
         try:
-            for event in Auditor(repo, config, name=name).run():
+            for event in Auditor(repo, config, client, name=name).run():
                 report = _show(event, args.quiet) or report
         except KeyboardInterrupt:
             print("\nAudit interrompu.", file=sys.stderr)

@@ -1,7 +1,7 @@
 """A Tool is a name, a description the model reads, and a function from one string to one string.
 
-One string in, one string out keeps the step format small enough for a 7B model to follow
-reliably; tools that need structured arguments take a JSON object as input.
+One string in, one string out keeps the step format small and identical for every provider;
+tools that need structured arguments take a JSON object as input.
 """
 from __future__ import annotations
 
