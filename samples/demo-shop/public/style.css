@@ -1,0 +1,5 @@
+body { font-family: 'Roboto', sans-serif; }
+a:focus, button:focus { outline: none; }
+.muted { color: #999; background: #fff; }
+.banner { color: yellow; background-color: white; }
+.ok { color: #222; background-color: #fff; }

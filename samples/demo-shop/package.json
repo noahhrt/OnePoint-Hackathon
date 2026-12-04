@@ -1,0 +1,12 @@
+{
+  "name": "demo-shop",
+  "version": "1.0.0",
+  "dependencies": {
+    "lodash": "^4.17.4",
+    "moment": "^2.18.0",
+    "jquery": "^3.3.1",
+    "request": "^2.88.0",
+    "express": "4.16.0",
+    "cors": "*"
+  }
+}

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Demo Shop</title>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@100;300;400;500;700;900&family=Lobster&family=Open+Sans:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
+  <script src="https://cdn.jsdelivr.net/npm/moment@2.29.4/moment.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="logo" onclick="location.href='/'">DemoShop</div>
+  <h1>Bienvenue</h1>
+  <h4>Nos produits phares</h4>
+  <img src="img/hero.png">
+  <img src="img/p1.jpg" alt="Chaussures rouges">
+  <img src="img/p2.jpg">
+  <img src="img/p3.jpg" alt="">
+
+  <form id="newsletter">
+    <input type="email" placeholder="Votre email">
+    <label for="name">Nom</label>
+    <input type="text" id="name">
+    <div class="btn" onclick="subscribe()">S'inscrire</div>
+    <button><i class="icon-cart"></i></button>
+  </form>
+
+  <p style="color: #aaaaaa; background-color: #ffffff">Livraison offerte dès 50 €</p>
+  <h1>Promotions</h1>
+  <div id="results"></div>
+  <script src="../src/app.js"></script>
+</body>
+</html>
