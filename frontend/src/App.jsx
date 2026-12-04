@@ -4,6 +4,8 @@ import UploadPanel from './components/UploadPanel'
 import LiveRun from './components/LiveRun'
 import Report from './components/Report'
 
+const STEPS = [['upload', 'Dépôt'], ['running', 'Analyse'], ['report', 'Rapport']]
+
 // Three screens: choose a repository -> watch the agents work -> read the report.
 const App = () => {
   const [screen, setScreen] = useState('upload')
@@ -54,13 +56,23 @@ const App = () => {
     <>
       <a className="skip-link" href="#main">Aller au contenu</a>
       <header className="topbar">
-        <button type="button" className="brand" onClick={reset} aria-label="Auditor, nouvel audit">
-          <span className="brand-mark" aria-hidden="true">◆</span> Auditor
-        </button>
-        <p className="tagline">Audit de dépôt par agents IA · Accessibilité · Sécurité · Green IT</p>
+        <div className="topbar-inner">
+          <button type="button" className="brand" onClick={reset} aria-label="Auditor, nouvel audit">
+            <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z" /><path d="m9 12 2 2 4-4" />
+            </svg>
+            Auditor
+          </button>
+          <ol className="steps" aria-label="Étapes">
+            {STEPS.map(([key, label]) => (
+              <li key={key} aria-current={screen === key ? 'step' : undefined}>{label}</li>
+            ))}
+          </ol>
+        </div>
       </header>
 
-      <main id="main" ref={mainRef} tabIndex={-1}>
+      <main id="main" ref={mainRef} tabIndex={-1} className={`screen-${screen}`}>
         {error && (
           <div className="alert" role="alert">
             <strong>Erreur :</strong> {error}
