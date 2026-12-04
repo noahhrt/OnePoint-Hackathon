@@ -20,7 +20,7 @@ CONFIG_FILE = Path("auditor.json")
 class Config:
     provider: str = "anthropic"         # anthropic | openai | gemini | ollama (local)
     model: str | None = None            # None: the provider's default model
-    ollama_host: str = "http://localhost:11434"
+    ollama_host: str = "http://localhost:11435"
     timeout: float = 120.0              # seconds per request to the provider
     temperature: float | None = None    # None: the provider's default (some models refuse any other)
     max_tokens: int = 8192              # per answer; reasoning models also spend it on thinking

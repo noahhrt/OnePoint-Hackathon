@@ -1,0 +1,136 @@
+{
+  "name": "audit-05-piscine",
+  "date": "2026-12-04T16:12:37",
+  "duration_s": 349.3,
+  "model": "GitHub Copilot · auto",
+  "llm_used": true,
+  "overview": {
+    "files": 18,
+    "bytes": 15407,
+    "extensions": {
+      ".js": 7,
+      ".svg": 3,
+      "(none)": 2,
+      ".html": 2,
+      ".example": 1,
+      ".md": 1,
+      ".json": 1,
+      ".css": 1
+    },
+    "manifests": [
+      "package.json"
+    ],
+    "top_level": [
+      ".env.example",
+      ".gitattributes",
+      ".gitignore",
+      "README.md",
+      "package.json",
+      "public/",
+      "scripts/",
+      "src/"
+    ],
+    "excluded": {
+      "files": 1,
+      "groups": {
+        "tests/": 1
+      }
+    }
+  },
+  "summary": "Le dépôt présente trois écarts ciblés, dont un problème majeur d’accessibilité et deux améliorations mineures. Le risque le plus urgent est l’image sans attribut `alt`, qui peut empêcher les personnes utilisant un lecteur d’écran d’en comprendre le contenu. Priorité : ajouter un texte alternatif pertinent à cette image. Ensuite, ajouter le chargement différé et des dimensions aux images concernées afin de limiter les transferts inutiles et les décalages de mise en page. Enfin, retirer le `console.log` du code serveur destiné à la production.",
+  "counts": {
+    "critical": 0,
+    "major": 1,
+    "minor": 2
+  },
+  "axes": {
+    "accessibility": {
+      "label": "Accessibilité",
+      "score": 95,
+      "counts": {
+        "critical": 0,
+        "major": 1,
+        "minor": 0
+      },
+      "agent_notes": "L’image informative du plan reste enregistrée sous le candidat A3. Le contraste bleu sur fond blanc et l’image décorative vague sont écartés comme faux positifs ; aucun autre défaut n’a été confirmé dans les fichiers HTML ou JavaScript inspectés."
+    },
+    "security": {
+      "label": "Sécurité",
+      "score": 100,
+      "counts": {
+        "critical": 0,
+        "major": 0,
+        "minor": 0
+      },
+      "agent_notes": "Aucun problème de sécurité confirmé sur l’axe OWASP Top 10. Je n’ai identifié ni secret, ni dépendance vulnérable, ni entrée utilisateur dangereuse dans les éléments consultés."
+    },
+    "green": {
+      "label": "Green IT",
+      "score": 98,
+      "counts": {
+        "critical": 0,
+        "major": 0,
+        "minor": 2
+      },
+      "agent_notes": ""
+    }
+  },
+  "findings": [
+    {
+      "axis": "accessibility",
+      "severity": "major",
+      "title": "Image sans attribut alt",
+      "file": "public/index.html",
+      "line": 68,
+      "description": "L'image n'a pas d'attribut alt : un lecteur d'écran lit le nom du fichier ou l'ignore, et l'information qu'elle porte est perdue (WCAG 1.1.1, RGAA 1.1).",
+      "fix": "Décrire l'image (alt=\"Chaussures de course rouges\") ou, si elle est purement décorative, mettre alt=\"\".",
+      "rule": "A11Y-IMG-ALT",
+      "source": "scanner",
+      "evidence": "<img src=\"img/plan.svg\" width=\"480\" height=\"300\">",
+      "id": "F1"
+    },
+    {
+      "axis": "green",
+      "severity": "minor",
+      "title": "Images sans lazy-loading ni dimensions",
+      "file": "public/index.html",
+      "line": 14,
+      "description": "Dans cette page : 3 image(s) sans loading=\"lazy\" (ligne(s) 14, 43, 68), soit 1,0 Ko téléchargés dès l'ouverture de la page ; 1 sans width/height (ligne(s) 43). Sans lazy-loading, toutes les images sont téléchargées même si le visiteur ne fait pas défiler la page ; sans dimensions, la mise en page est recalculée à chaque image chargée.",
+      "fix": "<img src=\"p1.webp\" width=\"120\" height=\"120\" loading=\"lazy\" alt=\"…\"> (sauf l'image principale visible au chargement, qui reste sans lazy).",
+      "rule": "GREEN-IMG-ATTR",
+      "source": "scanner",
+      "evidence": "<img src=\"img/logo.svg\" alt=\"Piscine des Tilleuls\" width=\"160\" height=\"40\">",
+      "id": "F2"
+    },
+    {
+      "axis": "green",
+      "severity": "minor",
+      "title": "1 console.log laissé(s) en production",
+      "file": "src/server.js",
+      "line": 40,
+      "description": "1 appel(s) de debug dans ce fichier (ligne(s) 40) : chaque appel sérialise ses arguments et écrit dans la console ou les journaux à chaque passage, pour rien en production.",
+      "fix": "Les supprimer, ou passer par un logger avec un niveau (logging.debug / un logger front désactivé en production) ; retirer les console.* au build (esbuild --drop:console).",
+      "rule": "GREEN-DEBUG",
+      "source": "scanner",
+      "evidence": "console.log(\"Piscine des Tilleuls sur le port \" + port);",
+      "id": "F3"
+    }
+  ],
+  "dismissed": [
+    {
+      "id": "A1",
+      "title": "Contraste insuffisant (1.00:1)",
+      "location": "public/css/style.css:16",
+      "reason": "Faux positifs : --bleu (#0b4f7c) offre un contraste suffisant sur le fond blanc ou est utilisé avec du blanc sur fond bleu, et l’image vague est décorative avec alt=\"\"."
+    },
+    {
+      "id": "A2",
+      "title": "Image avec alt vide (décorative ?)",
+      "location": "public/index.html:43",
+      "reason": "Faux positifs : --bleu (#0b4f7c) offre un contraste suffisant sur le fond blanc ou est utilisé avec du blanc sur fond bleu, et l’image vague est décorative avec alt=\"\"."
+    }
+  ],
+  "warnings": [
+    "Agent Green IT interrompu : The model's reasoning step was unreadable: '{\"thought\":\"L’audit des candidats et des emplacements principaux est suffisammen'"
+  ]
+}
