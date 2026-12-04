@@ -7,3 +7,5 @@ audit-report.json
 frontend/node_modules/
 frontend/dist/
 .DS_Store
+
+Claude_outputs
