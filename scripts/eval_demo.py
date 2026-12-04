@@ -136,7 +136,8 @@ def _words(title: str) -> set[str]:
 
 
 def _similar(a: dict, b: dict) -> bool:
-    if a.get("file") != b.get("file"):
+    """Same problem reported twice. Two scanner findings never are: the store already merges them."""
+    if a.get("file") != b.get("file") or (a.get("source") == "scanner" and b.get("source") == "scanner"):
         return False
     wa, wb = _words(a["title"]), _words(b["title"])
     close = a.get("line") is not None and b.get("line") is not None and abs(a["line"] - b["line"]) <= 2
@@ -149,7 +150,8 @@ FR = {"le", "la", "les", "des", "du", "une", "un", "est", "et", "pour", "dans", 
 EN = {"the", "is", "are", "and", "for", "with", "this", "that", "of", "to", "in", "on", "not", "be", "it",
       "should", "which", "from", "an", "by", "or", "can", "has", "have", "use", "using"}
 UNIT = re.compile(r"\d+(?:[.,]\d+)?\s*(?:ko|kb|mo|mb|go|octets?|bytes?|o\b|req|requêtes?|requests?|/\s*min|"
-                  r"par (?:minute|seconde|heure)|fois|ms\b|s\b|secondes?|minutes?|%|px|×|x\b|appels?)", re.I)
+                  r"par (?:minute|seconde|heure)|fois|ms\b|s\b|secondes?|minutes?|%|px|×|x\b|appels?|paquets?|colonnes?|"
+                  r"fonctions?|graisses?|familles?|éléments?|ressources?)", re.I)
 
 
 def english(text: str) -> bool:
@@ -178,7 +180,7 @@ def check_report(run: dict, repo: Repo) -> dict[str, list[str]]:
         if len((f.get("description") or "").strip()) < 20:
             issues["description"].append(f"{where} : « {f.get('description', '')} »")
         fix = (f.get("fix") or "").strip()
-        if (len(fix) < 20 and not re.search(r"[<>=:({]", fix)) or re.fullmatch(r"(?i)(corriger|vérifier|revoir|fix|à corriger|améliorer)\b.{0,40}", fix):
+        if (len(fix) < 20 and not re.search(r"[<>=:({]|\b(?:npm|pip|yarn|pnpm|git)\s", fix)) or re.fullmatch(r"(?i)(corriger|vérifier|revoir|fix|à corriger|améliorer)\b.{0,40}", fix):
             issues["correction"].append(f"{where} : « {fix} »")
         if f["axis"] == "green" and not UNIT.search(f"{f['title']} {f.get('description', '')}"):
             issues["chiffres green"].append(f"{where} : {f['title']}")

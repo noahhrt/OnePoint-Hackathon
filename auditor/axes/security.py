@@ -20,7 +20,7 @@ import json
 import re
 from pathlib import PurePosixPath
 
-from auditor.axes._common import find_lines, iter_text_files, make_finding
+from auditor.axes._common import call_args, find_lines, iter_text_files, make_finding
 from auditor.findings import Finding
 from auditor.repo import Repo, RepoFile
 
@@ -72,33 +72,6 @@ def _is_literal(expr: str, end: str = r"\s*(?:[;),]|//.*|#.*)?\s*$") -> bool:
     """True if expr is a single constant string (no f-string, no ${}, no concatenation)."""
     m = _LITERAL.match(expr)
     return bool(m) and re.match(end, expr[m.end():]) is not None
-
-
-def _call_args(content: str, open_paren: int, limit: int = 800) -> list[str]:
-    """Top-level arguments of the call whose '(' is at open_paren (strings and brackets respected)."""
-    args, depth, quote, start, i = [], 0, None, open_paren + 1, open_paren + 1
-    stop = min(len(content), open_paren + limit)
-    while i < stop:
-        c = content[i]
-        if quote:
-            if c == "\\":
-                i += 1
-            elif c == quote:
-                quote = None
-        elif c in "\"'`":
-            quote = c
-        elif c in "([{":
-            depth += 1
-        elif c in ")]}":
-            if depth == 0:
-                break
-            depth -= 1
-        elif c == "," and depth == 0:
-            args.append(content[start:i].strip())
-            start = i + 1
-        i += 1
-    args.append(content[start:i].strip())
-    return [a for a in args if a]
 
 
 # --- SEC-SECRET -------------------------------------------------------------------------------
@@ -248,7 +221,7 @@ def scan_cmdi(repo: Repo) -> list[Finding]:
                 n = content.count("\n", 0, m.start()) + 1
                 if (f.path, n) in seen or lines[n - 1].lstrip().startswith(("#", "//", "*")):
                     continue
-                args = _call_args(content, m.start(1))
+                args = call_args(content, m.start(1))
                 if rx is _PY_SUBPROCESS and "getoutput" not in m.group(0) and \
                         not any(re.fullmatch(r"shell\s*=\s*True", a) for a in args):
                     continue  # subprocess without a shell: arguments are not interpreted

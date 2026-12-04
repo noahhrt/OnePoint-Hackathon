@@ -113,7 +113,7 @@ class CleanFixtureTest(unittest.TestCase):
     def test_fixture_is_loadable(self):
         repo = Repo.load(FIXTURES / "clean-site")
         self.assertEqual(sorted(f.path for f in repo.files),
-                         ["app.js", "atelier.svg", "index.html", "package.json", "style.css"])
+                         ["app.js", "atelier.webp", "index.html", "package.json", "style.css"])
 
     def test_scanners_find_nothing(self):
         repo = Repo.load(FIXTURES / "clean-site")

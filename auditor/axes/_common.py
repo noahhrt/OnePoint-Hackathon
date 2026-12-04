@@ -63,3 +63,30 @@ def make_finding(axis: str, rule: str, severity: str, title: str, file: RepoFile
     path = file.path if isinstance(file, RepoFile) else file
     return Finding(axis, severity, title, path, line, description.strip(), fix.strip(),
                    rule=rule, source="scanner", evidence=evidence(line_text))
+
+
+def call_args(content: str, open_paren: int, limit: int = 800) -> list[str]:
+    """Top-level arguments of the call whose '(' is at open_paren (strings and brackets respected)."""
+    args, depth, quote, start, i = [], 0, None, open_paren + 1, open_paren + 1
+    stop = min(len(content), open_paren + limit)
+    while i < stop:
+        c = content[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "\"'`":
+            quote = c
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+        elif c == "," and depth == 0:
+            args.append(content[start:i].strip())
+            start = i + 1
+        i += 1
+    args.append(content[start:i].strip())
+    return [a for a in args if a]
