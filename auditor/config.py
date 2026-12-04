@@ -29,7 +29,7 @@ class Config:
     num_ctx: int = 32768
     max_steps: int = 25                 # ReAct steps per axis agent (reminded to the agent in its task)
     max_observation_chars: int = 3500   # tool results longer than this are truncated
-    axes: list[str] = field(default_factory=lambda: ["accessibility", "security", "green"])
+    axes: list[str] = field(default_factory=lambda: ["accessibility", "security", "green", "privacy"])
     llm: bool = True                    # False: scanners only, no agent (fast, offline, free)
     # Left out of the audit: DEFAULT_EXCLUDE (tests, fixtures, examples) unless default_exclude is
     # False, plus these patterns ('legacy/' a directory, '*.generated.js' a file name glob).

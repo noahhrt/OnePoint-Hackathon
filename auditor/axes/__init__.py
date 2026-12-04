@@ -7,12 +7,13 @@
 
 To add an axis: create a module here and register it in AXES.
 """
-from auditor.axes import accessibility, green, security
+from auditor.axes import accessibility, green, privacy, security
 
 AXES = {
     "accessibility": accessibility,
     "security": security,
     "green": green,
+    "privacy": privacy,
 }
 
 __all__ = ["AXES"]

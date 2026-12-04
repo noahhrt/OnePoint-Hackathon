@@ -139,7 +139,7 @@ const UploadPanel = ({ onStart }) => {
         </div>
 
         <div>
-          <h2 className="eyebrow">Trois axes audités</h2>
+          <h2 className="eyebrow">Quatre axes audités</h2>
           <ul className="axis-list">
             {Object.entries(AXES).map(([key, axis]) => (
               <li key={key} style={{ '--pill': axis.color }}>
