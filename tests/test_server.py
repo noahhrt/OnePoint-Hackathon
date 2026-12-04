@@ -76,6 +76,11 @@ class ServerTest(unittest.TestCase):
         self.assertFalse(data["report"]["llm_used"])
         md = self.client.get(f"/api/audits/{r.json()['id']}/report.md")
         self.assertIn("# Rapport d'audit : demo", md.text)
+        page = self.client.get(f"/api/audits/{r.json()['id']}/report.html")
+        self.assertEqual(page.status_code, 200)
+        self.assertTrue(page.headers["content-type"].startswith("text/html"))
+        self.assertIn("attachment", page.headers["content-disposition"])
+        self.assertIn("<h1>Rapport d'audit : demo", page.text)
 
     def test_key_never_comes_back(self):
         from tests.fakes import ScriptedClient

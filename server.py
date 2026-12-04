@@ -5,7 +5,7 @@
                                   header: X-Api-Key: <the user's key>  → {"id": ...}
     GET  /api/audits/{id}/events  Server-Sent Events: every phase, agent step, finding, then the report
     GET  /api/audits/{id}         status + report once finished
-    GET  /api/audits/{id}/report.md | report.json   downloads
+    GET  /api/audits/{id}/report.md | report.html | report.json   downloads
     GET  /api/providers           providers and their default models
     POST /api/models              body {"provider": "..."}, header X-Api-Key → models the key can use
                                   (provider "ollama": local models, no key)
@@ -37,7 +37,7 @@ from auditor.config import load_config
 from auditor.llm import (DEFAULT_MODELS, PROVIDERS, AuthError, LLMClient, LLMError, make_client, needs_key,
                          providers_info)
 from auditor.repo import Repo, RepoError, clone, extract_zip
-from auditor.report import to_markdown
+from auditor.report import to_html, to_markdown
 
 MAX_UPLOAD = 100 * 1024 * 1024
 MAX_JOBS = 50
@@ -211,6 +211,17 @@ def report_markdown(job_id: str):
         raise HTTPException(409, "Rapport pas encore prêt")
     return PlainTextResponse(to_markdown(job.report), media_type="text/markdown; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="audit-{job.id}.md"'})
+
+
+@app.get("/api/audits/{job_id}/report.html")
+def report_html(job_id: str):
+    job = _job(job_id)
+    if not job.report:
+        raise HTTPException(409, "Rapport pas encore prêt")
+    return PlainTextResponse(to_html(job.report), media_type="text/html; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="audit-{job.id}.html"',
+                                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+                                      "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/api/audits/{job_id}/report.json")

@@ -17,7 +17,7 @@ from auditor.config import ConfigError, load_config
 from auditor.findings import AXES
 from auditor.llm import ENV_VARS, PROVIDERS, AuthError, key_from_env, make_client
 from auditor.repo import Repo, RepoError, clone, extract_zip
-from auditor.report import to_markdown
+from auditor.report import to_html, to_markdown
 
 DIM, BOLD, RED, YELLOW, RESET = "\033[2m", "\033[1m", "\033[31m", "\033[33m", "\033[0m"
 
@@ -47,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="auditer aussi les tests, fixtures et exemples (exclus par défaut)")
     p.add_argument("-o", "--output", type=Path, default=Path("audit-report.md"), help="rapport Markdown")
     p.add_argument("--json", type=Path, help="écrire aussi le rapport JSON")
+    p.add_argument("--html", type=Path, help="écrire aussi le rapport HTML (page autonome)")
     p.add_argument("-q", "--quiet", action="store_true", help="ne pas afficher les étapes des agents")
     args = p.parse_args(argv)
 
@@ -96,6 +97,8 @@ def main(argv: list[str] | None = None) -> int:
     args.output.write_text(to_markdown(report), encoding="utf-8")
     if args.json:
         args.json.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.html:
+        args.html.write_text(to_html(report), encoding="utf-8")
     c = report["counts"]
     print(f"\n{BOLD}{sum(c.values())} problèmes{RESET} : {RED}{c['critical']} critiques{RESET}, "
           f"{YELLOW}{c['major']} majeurs{RESET}, {c['minor']} mineurs. Rapport : {args.output}")

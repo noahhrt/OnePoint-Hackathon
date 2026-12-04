@@ -128,94 +128,135 @@ const UploadPanel = ({ onStart }) => {
   const localChoices = localModels.length ? localModels : [localModel].filter(Boolean)
 
   return (
-    <section className="panel upload" aria-labelledby="upload-title">
-      <h1 id="upload-title">Auditer un dépôt de code</h1>
-      <p className="lead">
-        Des agents IA explorent le dépôt seuls, repèrent les mauvaises pratiques et rédigent un rapport classé
-        par axe et par sévérité, avec une piste de correction pour chaque problème.
-      </p>
-
-      <ul className="axis-pills" aria-label="Axes audités">
-        {Object.entries(AXES).map(([key, axis]) => (
-          <li key={key} style={{ '--pill': axis.color }}><span aria-hidden="true">{axis.icon}</span> {axis.label}</li>
-        ))}
-      </ul>
-
-      <form onSubmit={submit}>
-        <div className="tabs" role="tablist" aria-label="Source du dépôt">
-          {[['zip', 'Archive .zip'], ['git', 'URL Git']].map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={mode === key}
-                    className={mode === key ? 'tab active' : 'tab'} onClick={() => setMode(key)}>
-              {label}
-            </button>
-          ))}
+    <div className="upload">
+      <section className="upload-intro" aria-labelledby="upload-title">
+        <div>
+          <h1 id="upload-title">Auditer un dépôt de code</h1>
+          <p className="lead">
+            Des agents IA explorent le dépôt, repèrent les mauvaises pratiques et rédigent un rapport classé par axe et
+            par sévérité, avec un correctif pour chaque problème.
+          </p>
         </div>
 
-        {mode === 'zip' ? (
-          <div
-            className={`dropzone${dragging ? ' dragging' : ''}${file ? ' has-file' : ''}`}
-            onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={onDrop}
-          >
-            <input ref={inputRef} id={ids.file} type="file" accept=".zip,application/zip" className="visually-hidden"
-                   aria-describedby={ids.help} onChange={(e) => pick(e.target.files?.[0])} />
-            <span className="drop-icon" aria-hidden="true">⇪</span>
-            {file ? (
-              <p><strong>{file.name}</strong> · {(file.size / 1024 / 1024).toFixed(1)} Mo</p>
-            ) : (
-              <p>Glissez-déposez l’archive du dépôt ici</p>
-            )}
-            <label htmlFor={ids.file} className="button secondary">
-              {file ? 'Choisir une autre archive' : 'Parcourir…'}
-            </label>
-            <p id={ids.help} className="hint">Zip du dossier du projet, {MAX_MB} Mo maximum.</p>
-          </div>
-        ) : (
-          <div className="field">
-            <label htmlFor={ids.git}>URL du dépôt (public, HTTPS)</label>
-            <input id={ids.git} type="url" inputMode="url" placeholder="https://github.com/organisation/projet"
-                   value={gitUrl} onChange={(e) => setGitUrl(e.target.value)} autoComplete="off" />
-          </div>
-        )}
+        <div>
+          <h2 className="eyebrow">Trois axes audités</h2>
+          <ul className="axis-list">
+            {Object.entries(AXES).map(([key, axis]) => (
+              <li key={key} style={{ '--pill': axis.color }}>
+                <span className="axis-badge" aria-hidden="true"><span className="axis-dot" /></span>
+                <div>
+                  <p className="axis-head"><span className="axis-name">{axis.label}</span>
+                    <span className="axis-ref">{axis.reference}</span></p>
+                  <p className="axis-desc">{axis.description}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
 
-        <fieldset className="options">
-          <legend>Agents IA</legend>
-          <div className="option-row">
-            <input id={ids.llm} type="checkbox" checked={online} onChange={(e) => setOnline(e.target.checked)} />
-            <label htmlFor={ids.llm}>
-              Modèle en ligne <span className="hint">(Claude, ChatGPT, Gemini ou GitHub Copilot, avec votre clé ;
-              sinon : modèle local, rien ne sort de la machine)</span>
-            </label>
+        <div>
+          <h2 className="eyebrow">Comment ça marche</h2>
+          <ol className="how">
+            <li><span className="how-num" aria-hidden="true">1</span>
+              <div><p className="how-title">Exploration</p>
+                <p className="hint">Arborescence, langages, manifestes et configuration.</p></div></li>
+            <li><span className="how-num" aria-hidden="true">2</span>
+              <div><p className="how-title">Règles puis agents</p>
+                <p className="hint">Les règles lèvent des alertes, les agents les vérifient et cherchent le reste.</p></div></li>
+            <li><span className="how-num" aria-hidden="true">3</span>
+              <div><p className="how-title">Rapport</p>
+                <p className="hint">Classé par axe et sévérité, avec fichier, ligne et correctif.</p></div></li>
+          </ol>
+        </div>
+      </section>
+
+      <form className="upload-form" onSubmit={submit} aria-labelledby="upload-title">
+        <fieldset className="form-step">
+          <legend><span className="step-num">1.</span> Le dépôt</legend>
+          <div className="segmented" role="tablist" aria-label="Source du dépôt">
+            {[['zip', 'Archive .zip'], ['git', 'URL Git']].map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={mode === key}
+                      className={mode === key ? 'segment active' : 'segment'} onClick={() => setMode(key)}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {mode === 'zip' ? (
+            <div
+              className={`dropzone${dragging ? ' dragging' : ''}${file ? ' has-file' : ''}`}
+              onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={onDrop}
+            >
+              <input ref={inputRef} id={ids.file} type="file" accept=".zip,application/zip" className="visually-hidden"
+                     aria-describedby={ids.help} onChange={(e) => pick(e.target.files?.[0])} />
+              <svg className="drop-icon" aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 15V4" /><path d="m7 9 5-5 5 5" /><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+              </svg>
+              {file ? (
+                <p><strong>{file.name}</strong> · {(file.size / 1024 / 1024).toFixed(1)} Mo</p>
+              ) : (
+                <p className="drop-title">Glissez-déposez l’archive du dépôt ici</p>
+              )}
+              <label htmlFor={ids.file} className="button secondary">
+                {file ? 'Choisir une autre archive' : 'Parcourir…'}
+              </label>
+              <p id={ids.help} className="hint">Zip du dossier du projet, {MAX_MB} Mo maximum. Retirez node_modules et dist.</p>
+            </div>
+          ) : (
+            <div className="field">
+              <label htmlFor={ids.git}>URL du dépôt (public, HTTPS)</label>
+              <input id={ids.git} type="url" inputMode="url" placeholder="https://github.com/organisation/projet"
+                     value={gitUrl} onChange={(e) => setGitUrl(e.target.value)} autoComplete="off" />
+            </div>
+          )}
+        </fieldset>
+
+        <fieldset className="form-step">
+          <legend><span className="step-num">2.</span> Le modèle d’IA</legend>
+          <div className="switch-row">
+            <button id={ids.llm} type="button" role="switch" aria-checked={online} className="switch"
+                    aria-labelledby={`${ids.llm}-label`} aria-describedby={`${ids.llm}-hint`}
+                    onClick={() => setOnline((v) => !v)}>
+              <span className="knob" />
+            </button>
+            <div>
+              <p id={`${ids.llm}-label`} className="switch-label">Modèle en ligne</p>
+              <p id={`${ids.llm}-hint`} className="hint">
+                Claude, ChatGPT, Gemini ou GitHub Copilot avec votre clé. Désactivé : modèle local via Ollama, le code
+                ne quitte pas la machine.
+              </p>
+            </div>
           </div>
 
           {!online && local && (
-            <>
-              <p className="hint">
-                Modèle local via <a href="https://ollama.com" target="_blank" rel="noreferrer">Ollama</a> : gratuit
-                et confidentiel, mais plus lent et moins précis qu’un modèle en ligne.
-              </p>
+            <div className="field">
+              <label htmlFor={ids.model}>Modèle local (Ollama)</label>
+              <select id={ids.model} value={localModel} onChange={(e) => setLocalModel(e.target.value)}
+                      disabled={localModels.length === 0}>
+                {localChoices.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
               {localState.message && (
                 <p className={`key-status ${localState.status}`}
                    role={localState.status === 'error' ? 'alert' : 'status'}>{localState.message}</p>
               )}
-              <div className="field inline">
-                <label htmlFor={ids.model}>Modèle local</label>
-                <select id={ids.model} value={localModel} onChange={(e) => setLocalModel(e.target.value)}
-                        disabled={localModels.length === 0}>
-                  {localChoices.map((m) => <option key={m} value={m}>{m}</option>)}
-                </select>
-              </div>
-            </>
+              <p className="hint">
+                Gratuit et confidentiel, mais plus lent et moins précis qu’un modèle en ligne.{' '}
+                <a href="https://ollama.com" target="_blank" rel="noreferrer">Installer Ollama
+                  <span className="visually-hidden"> (nouvel onglet)</span></a>
+              </p>
+            </div>
           )}
 
           {online && (
             <>
               <fieldset className="provider-choice">
                 <legend>Fournisseur</legend>
-                <div className="segmented">
+                <div className="provider-grid">
                   {providers.map((p) => (
-                    <label key={p.id} className={p.id === provider ? 'segment active' : 'segment'}>
+                    <label key={p.id} className={p.id === provider ? 'provider active' : 'provider'}>
                       <input type="radio" name="provider" value={p.id} checked={p.id === provider}
                              onChange={() => chooseProvider(p.id)} />
                       {p.label}
@@ -254,7 +295,7 @@ const UploadPanel = ({ onStart }) => {
                 </p>
               </div>
 
-              <div className="field inline">
+              <div className="field">
                 <label htmlFor={ids.model}>Modèle</label>
                 <select id={ids.model} value={model} onChange={(e) => setModel(e.target.value)}>
                   {modelChoices.map((m) => <option key={m} value={m}>{m}</option>)}
@@ -264,13 +305,18 @@ const UploadPanel = ({ onStart }) => {
           )}
         </fieldset>
 
-        {problem && <p className="field-error" role="alert">{problem}</p>}
-
-        <button type="submit" className="button primary big" disabled={!ready || busy}>
-          {busy ? 'Envoi…' : 'Lancer l’audit'}
-        </button>
+        <div className="form-submit">
+          {problem && <p className="field-error" role="alert">{problem}</p>}
+          <button type="submit" className="button primary big" disabled={!ready || busy}>
+            {busy ? 'Envoi…' : 'Lancer l’audit'}
+            {!busy && (
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+            )}
+          </button>
+        </div>
       </form>
-    </section>
+    </div>
   )
 }
 
