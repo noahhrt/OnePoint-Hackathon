@@ -32,13 +32,13 @@ def open_repo(target: str, workdir: Path) -> tuple[Repo, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="auditor", description="Audit d'un dépôt : accessibilité, sécurité, Green IT.")
+    p = argparse.ArgumentParser(prog="auditor", description="Audit d'un dépôt : accessibilité, sécurité, Green IT, vie privée.")
     p.add_argument("target", help="dossier, archive .zip ou URL https:// d'un dépôt Git")
     p.add_argument("--provider", choices=list(PROVIDERS), help="fournisseur du modèle (défaut : anthropic)")
     p.add_argument("--model", help="modèle du fournisseur (défaut : le modèle recommandé du fournisseur)")
     p.add_argument("--config", type=Path, help="fichier de configuration JSON")
     p.add_argument("--no-llm", action="store_true", help="sans agent (scanners des axes seuls)")
-    p.add_argument("--axes", help="axes à auditer, ex. security,green")
+    p.add_argument("--axes", help="axes à auditer, ex. security,privacy")
     p.add_argument("--max-steps", type=int, help="étapes maximum par agent")
     p.add_argument("--exclude", action="append", metavar="MOTIF",
                    help="exclure de l'audit, en plus des tests et exemples : 'legacy/' (dossier), '*.gen.js' "

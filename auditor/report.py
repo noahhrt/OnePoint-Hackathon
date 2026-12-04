@@ -15,9 +15,15 @@ def score(findings: list[Finding]) -> int:
     return max(0, 100 - sum(PENALTY[f.severity] for f in findings))
 
 
-def fallback_summary(findings: list[Finding]) -> str:
+_COUNT_WORDS = {1: "le seul axe audité", 2: "les deux axes", 3: "les trois axes", 4: "les quatre axes",
+                5: "les cinq axes"}
+
+
+def fallback_summary(findings: list[Finding], axes: list[str] | None = None) -> str:
     if not findings:
-        return "Aucune mauvaise pratique n'a été détectée sur les trois axes."
+        n = len(axes) if axes is not None else len(AXES)
+        where = _COUNT_WORDS.get(n, f"les {n} axes")
+        return f"Aucune mauvaise pratique n'a été détectée sur {where}."
     sev = Counter(f.severity for f in findings)
     worst = [f for f in findings if f.severity == "critical"][:3] or findings[:3]
     return (f"L'audit relève {len(findings)} problème(s) : {sev['critical']} critique(s), {sev['major']} majeur(s) "
@@ -125,7 +131,7 @@ def to_markdown(report: dict) -> str:
 
 # --- HTML export: one self-contained page (inline CSS, no script, no external resource) ---
 
-_AXIS_COLORS = {"accessibility": "#6f42c1", "security": "#b3261e", "green": "#1e7a46"}
+_AXIS_COLORS = {"accessibility": "#6f42c1", "security": "#b3261e", "green": "#1e7a46", "privacy": "#c11574"}
 
 _CSS = """
 :root{--ink:#16181d;--muted:#555b66;--line:#dfe2e7;--bg:#f4f5f7;--critical:#b3261e;--critical-bg:#fdecea;
