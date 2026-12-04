@@ -20,12 +20,12 @@ class EvalDemoTest(unittest.TestCase):
         cls.ev = eval_demo.evaluate(cls.audit, cls.spec, eval_demo.Repo.load(eval_demo.DEMO))
 
     def test_scanners_find_every_scanner_expectation(self):
-        for axis in ("security", "accessibility", "green"):
+        for axis in ("security", "accessibility", "green", "privacy"):
             found, total = self.ev[axis]["recall_scanner"]
             self.assertEqual(found, total, (axis, self.ev[axis]["missed"]))
 
     def test_nothing_on_correct_lines_and_no_duplicate(self):
-        for axis in ("security", "accessibility", "green"):
+        for axis in ("security", "accessibility", "green", "privacy"):
             self.assertEqual(self.ev[axis]["not_expected_hits"], [], axis)
             self.assertEqual(self.ev[axis]["duplicates"], [], axis)
 

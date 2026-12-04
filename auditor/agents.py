@@ -317,7 +317,7 @@ class Auditor:
         yield Event("phase", {"phase": "report", "message": "Rédaction du rapport"})
         findings = self.store.finalize()
         summary = self._summary(findings) if self.llm_ok else None
-        report = build_report(self.name, overview, findings, summary or fallback_summary(findings),
+        report = build_report(self.name, overview, findings, summary or fallback_summary(findings, self.config.axes),
                               self.notes, self.warnings, self._model_label(),
                               [c for c in self.store.candidates.values() if c.dismissed],
                               time.time() - started, llm_used=self.llm_ok)

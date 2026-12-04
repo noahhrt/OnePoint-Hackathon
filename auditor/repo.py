@@ -26,7 +26,7 @@ TEXT_EXTENSIONS = {
     ".html", ".htm", ".jsx", ".tsx", ".js", ".mjs", ".cjs", ".ts", ".vue", ".svelte", ".astro",
     ".css", ".scss", ".sass", ".less", ".php", ".py", ".rb", ".go", ".java", ".kt", ".cs",
     ".rs", ".c", ".h", ".cpp", ".hpp", ".sh", ".bash", ".zsh", ".ps1", ".sql", ".json",
-    ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".env", ".xml", ".md", ".txt",
+    ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".env", ".xml", ".md", ".txt", ".csv", ".tsv",
     ".twig", ".hbs", ".ejs", ".erb", ".jinja", ".j2", ".njk", ".properties", ".gradle", ".tf",
 }
 TEXT_NAMES = {"dockerfile", "makefile", "procfile", ".env", ".htaccess", "nginx.conf",

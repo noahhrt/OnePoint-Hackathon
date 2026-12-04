@@ -47,7 +47,7 @@ const LiveRun = ({ name, events }) => {
         <span className="spinner" aria-hidden="true" /> {state.message}
       </p>
 
-      <ol className="timeline">
+      <ol className="timeline" style={{ '--phases': PHASES.length }}>
         {PHASES.map((p) => {
           const status = state.done.has(p.id) ? 'done' : state.current === p.id ? 'active' : 'todo'
           return (

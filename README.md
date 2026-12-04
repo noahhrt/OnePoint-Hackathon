@@ -1,7 +1,7 @@
 # OnePoint Hackathon : Auditor
 
-Un workflow agentique qui génère le **rapport d'audit d'un dépôt de code** sur trois axes :
-**accessibilité**, **sécurité** et **Green IT**. Une fois lancés, les agents explorent le dépôt seuls
+Un workflow agentique qui génère le **rapport d'audit d'un dépôt de code** sur quatre axes :
+**accessibilité**, **sécurité**, **Green IT** et **vie privée / RGPD**. Une fois lancés, les agents explorent le dépôt seuls
 (arborescence, pages, scripts, dépendances, configuration), repèrent les mauvaises pratiques avec le
 fichier et la ligne, puis rédigent un rapport classé par axe, avec une sévérité (critique, majeure,
 mineure) et une piste de correction pour chaque problème.
@@ -39,7 +39,7 @@ dépôt (.zip ou URL Git)
 
 ### Axes
 
-Chaque axe est un module de `auditor/axes/` (`accessibility.py`, `security.py`, `green.py`) avec :
+Chaque axe est un module de `auditor/axes/` (`accessibility.py`, `security.py`, `green.py`, `privacy.py`) avec :
 
 | Élément | Rôle |
 |---|---|
@@ -47,9 +47,14 @@ Chaque axe est un module de `auditor/axes/` (`accessibility.py`, `security.py`, 
 | `MISSION` | ce que l'agent de l'axe doit chercher (ajouté à son prompt système) |
 | `scan(repo)` | vérifications déterministes optionnelles, renvoie des `Finding(..., source="scanner")` |
 
-Les trois axes sont implémentés : **Sécurité** (règles `SEC-*`), **Accessibilité** (règles `A11Y-*`,
-WCAG 2.1 AA / RGAA 4.1) et **Green IT** (règles `GREEN-*`, bonnes pratiques GreenIT.fr / RGESN, avec poids et
-économies chiffrés). La liste des règles est en tête de chaque module ; les helpers communs aux scanners sont
+Les quatre axes sont implémentés : **Sécurité** (règles `SEC-*`), **Accessibilité** (règles `A11Y-*`,
+WCAG 2.1 AA / RGAA 4.1), **Green IT** (règles `GREEN-*`, bonnes pratiques GreenIT.fr / RGESN, avec poids et
+économies chiffrés) et **Vie privée / RGPD** (règles `PRIV-*` : traceurs sans consentement, Google Fonts et CDN
+tiers, données personnelles dans les URL, les logs et le stockage du navigateur, formulaires sans information,
+données sensibles, dumps de données réelles, absence de politique de confidentialité ; RGPD, ePrivacy et
+recommandations de la CNIL, sans valeur d'avis juridique).
+Les identifiants des alertes candidates commencent par la première lettre de l'axe (A, S, G, P) : un nouvel axe
+doit avoir une initiale libre. La liste des règles est en tête de chaque module ; les helpers communs aux scanners sont
 dans `auditor/axes/_common.py`.
 
 `tests/fixtures/clean-site/` est un site sans problème connu : aucun scanner ne doit y lever d'alerte.
@@ -142,7 +147,7 @@ d'exemples est audité en entier.
 Modèles par défaut : `claude-sonnet-5-5`, `gpt-5.4-mini`, `gemini-3.5-flash`, `auto` pour Copilot, `qwen2.5:7b` en local (modifiables dans
 `auditor/llm/__init__.py`).
 
-`samples/demo-shop` est un petit site volontairement truffé de problèmes sur les trois axes, pour la démo.
+`samples/demo-shop` est un petit site volontairement truffé de problèmes sur les quatre axes, pour la démo.
 
 ## API
 
@@ -164,7 +169,8 @@ superficiel et sans hooks, et tout est supprimé à la fin de l'audit.
 Copier `auditor.example.json` en `auditor.json`. Clés : `provider` (`anthropic`, `openai`, `gemini`, `copilot`, `ollama`), `model`,
 `ollama_host` (défaut `http://localhost:11434`), `num_ctx` (contexte du modèle local),
 `timeout`, `temperature` (absente : valeur par défaut du fournisseur), `max_tokens`, `max_steps` (étapes par agent,
-25 par défaut ; le nombre est rappelé à l'agent au début de sa tâche), `max_observation_chars`, `axes`, `llm`,
+25 par défaut ; le nombre est rappelé à l'agent au début de sa tâche), `max_observation_chars`, `axes` (par défaut
+`["accessibility", "security", "green", "privacy"]`), `llm`,
 `exclude` (motifs à exclure en plus : `"legacy/"` pour un dossier, `"*.gen.js"` pour des fichiers) et
 `default_exclude` (`false` pour auditer aussi les tests et les exemples).
 **La clé API n'y est jamais acceptée.**

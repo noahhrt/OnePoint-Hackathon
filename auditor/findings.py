@@ -13,7 +13,10 @@ AXES = {
     "accessibility": "Accessibilité",
     "security": "Sécurité",
     "green": "Green IT",
+    "privacy": "Vie privée / RGPD",
 }
+# Candidate ids are prefixed with the first letter of the axis (S1, A2, G3, P4): it must stay unique.
+assert len({a[0] for a in AXES}) == len(AXES), "two axes share the first letter of their id"
 SEVERITIES = ("critical", "major", "minor")
 SEVERITY_LABELS = {"critical": "Critique", "major": "Majeure", "minor": "Mineure"}
 

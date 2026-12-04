@@ -11,6 +11,10 @@ export const AXES = {
     label: 'Green IT', color: 'var(--axis-green)', reference: 'GreenIT.fr · RGESN',
     description: 'Images lourdes, dépendances inutiles, scripts tiers bloquants, polling et requêtes en boucle.',
   },
+  privacy: {
+    label: 'Vie privée / RGPD', icon: '🛡️', color: 'var(--axis-privacy)', reference: 'RGPD · ePrivacy · CNIL',
+    description: 'Traceurs sans consentement, Google Fonts et CDN tiers, données personnelles dans les URL et les logs, formulaires sans information.',
+  },
 }
 
 export const SEVERITIES = {
@@ -25,6 +29,7 @@ export const PHASES = [
   { id: 'accessibility', label: 'Accessibilité' },
   { id: 'security', label: 'Sécurité' },
   { id: 'green', label: 'Green IT' },
+  { id: 'privacy', label: 'Vie privée' },
   { id: 'report', label: 'Rapport' },
 ]
 

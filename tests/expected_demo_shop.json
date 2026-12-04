@@ -1426,6 +1426,233 @@
         "websocket"
       ],
       "note": "The polling (src/app.js:24) also rewrites document.title every second (updateCart, :26-29) even when the tab is hidden. Expected: one polling finding that says so and proposes visibilitychange or server events, merged with the GREEN-POLLING candidate rather than a second finding: an agent finding at :24-29 that repeats the polling counts as a duplicate."
+    },
+    {
+      "id": "priv-gtag",
+      "axis": "privacy",
+      "title": "Google Analytics chargé sans consentement",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "PRIV-TRACKER",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            9,
+            9
+          ]
+        }
+      ],
+      "keywords": [
+        "consentement",
+        "consent",
+        "traceur",
+        "tracker",
+        "analytics",
+        "gtag"
+      ]
+    },
+    {
+      "id": "priv-google-fonts",
+      "axis": "privacy",
+      "title": "Google Fonts chargé depuis Google",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "PRIV-THIRD-PARTY",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            7,
+            7
+          ]
+        }
+      ],
+      "keywords": [
+        "google fonts",
+        "polices",
+        "fonts"
+      ]
+    },
+    {
+      "id": "priv-cdn-jquery",
+      "axis": "privacy",
+      "title": "jQuery chargé depuis un CDN tiers",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "PRIV-THIRD-PARTY",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            8,
+            8
+          ]
+        }
+      ],
+      "keywords": [
+        "cdn",
+        "tiers",
+        "third-party"
+      ]
+    },
+    {
+      "id": "priv-cdn-moment",
+      "axis": "privacy",
+      "title": "moment chargé depuis un CDN tiers",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "PRIV-THIRD-PARTY",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            10,
+            10
+          ]
+        }
+      ],
+      "keywords": [
+        "cdn",
+        "tiers",
+        "third-party"
+      ]
+    },
+    {
+      "id": "priv-newsletter-form",
+      "axis": "privacy",
+      "title": "Formulaire newsletter sans information ni consentement",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "PRIV-FORM",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            22,
+            26
+          ]
+        }
+      ],
+      "keywords": [
+        "information",
+        "consentement",
+        "consent",
+        "rgpd",
+        "art. 13"
+      ]
+    },
+    {
+      "id": "priv-email-in-url",
+      "axis": "privacy",
+      "title": "E-mail dans l'URL du fetch",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "PRIV-PII-URL",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            12,
+            12
+          ]
+        }
+      ],
+      "keywords": [
+        "url",
+        "email",
+        "e-mail"
+      ]
+    },
+    {
+      "id": "priv-cart-log",
+      "axis": "privacy",
+      "title": "Panier écrit dans la console",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "PRIV-PII-LOG",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            26,
+            27
+          ]
+        }
+      ],
+      "keywords": [
+        "log",
+        "console",
+        "journa"
+      ]
+    },
+    {
+      "id": "priv-no-policy",
+      "axis": "privacy",
+      "title": "Aucune politique de confidentialité ni mentions légales",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "PRIV-POLICY",
+      "locations": [
+        {
+          "file": null,
+          "lines": null
+        }
+      ],
+      "keywords": [
+        "politique de confidentialité",
+        "mentions légales",
+        "privacy"
+      ]
+    },
+    {
+      "id": "priv-no-unsubscribe",
+      "axis": "privacy",
+      "title": "Newsletter sans désinscription ni suppression des données",
+      "source": "agent",
+      "severity": "major",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            22,
+            28
+          ]
+        }
+      ],
+      "keywords": [
+        "désinscri",
+        "désabonne",
+        "unsubscribe",
+        "suppression",
+        "effacement",
+        "art. 17",
+        "art. 21"
+      ]
+    },
+    {
+      "id": "priv-email-cleartext",
+      "axis": "privacy",
+      "title": "E-mail envoyé en HTTP clair vers un domaine tiers",
+      "source": "agent",
+      "severity": "major",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            12,
+            12
+          ]
+        }
+      ],
+      "keywords": [
+        "http clair",
+        "en clair",
+        "https",
+        "non chiffr",
+        "cleartext",
+        "plain http"
+      ]
     }
   ],
   "not_expected": [
