@@ -12,7 +12,8 @@ ADR format (context, decision, rationale, alternatives considered, consequences)
 | Backend | Python 3.11+ (standard library, plus the Copilot SDK) + FastAPI / Uvicorn, SSE | [03](03-backend-python-fastapi.md) |
 | Frontend | React 19 + Vite, no UI library | [04](04-frontend-react-vite.md) |
 | Repository ingestion | Zip or shallow Git clone, never executed | [05](05-repository-ingestion.md) |
-| Tests | `unittest` + scripted fake LLM client | [06](06-tests.md) |
+| Tests and CI | `pytest` + coverage, scripted fake LLM client, GitHub Actions | [06](06-tests.md) |
+| Report | One JSON model, rendered as Markdown and standalone HTML | [07](07-report-formats.md) |
 
 ## Diagram
 
@@ -28,7 +29,7 @@ server.py (FastAPI) ── audit thread ──► auditor/agents.py
                                            │     └─ llm/     one adapter per provider ──HTTPS──► Anthropic / OpenAI / Google API
                                            │                                          ├─SDK────► GitHub Copilot
                                            │                                          └─HTTP───► Ollama (localhost:11434)
-                                           └─ report.py      Markdown + JSON report
+                                           └─ report.py      JSON report → Markdown / standalone HTML
 ```
 
 ## Guiding principles

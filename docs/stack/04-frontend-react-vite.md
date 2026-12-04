@@ -5,10 +5,11 @@ The demo has to show a repository being submitted, the agents working live, then
 and severity.
 
 ## Decision
-- **React 19** with **Vite**; no UI or state-management library, hand-written CSS (`index.css`).
+- **React 19** with **Vite 8**; no UI or state-management library, hand-written CSS (`index.css`).
 - Three components: `UploadPanel` (zip or Git URL; a "Modèle en ligne" checkbox: ticked → provider choice, API
   key field and model choice; unticked → local model choice and Ollama status), `LiveRun` (SSE stream of agent steps),
-  `Report` (report, filters, downloads).
+  `Report` (report, search and filters, Markdown / HTML / JSON downloads). API calls are grouped in
+  `src/api/audits.js`, French labels in `src/labels.js`.
 - In development, Vite proxies `/api` to port 8000 (no CORS); in production, `npm run build` and FastAPI
   serves `dist/`.
 
@@ -33,4 +34,5 @@ and severity.
 
 ## Consequences
 - The user has to paste their key for each session; that is the price of never storing it.
-- Node 20+ is required to build the UI (not to use it once built).
+- Node 20.19+ or 22.12+ (required by Vite 8) is needed to build the UI, not to use it once built. CI builds
+  with Node 22.

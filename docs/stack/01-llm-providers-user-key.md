@@ -16,14 +16,15 @@ at reading code, follows instructions and reliably outputs JSON. The team has no
   behind a common interface
   (`chat(messages, schema=None) -> str`, `list_models()`, in `auditor/llm/base.py`). The ReAct loop does not
   know which provider it talks to.
-- Default models: `claude-sonnet-5-5`, `gpt-5.4-mini`, `gemini-3.5-flash`, `qwen2.5:7b` (local); the user can
+- Default models: `claude-sonnet-5-5`, `gpt-5.4-mini`, `gemini-3.5-flash`, `auto` (Copilot), `qwen2.5:7b` (local); the user can
   pick any model their key can use, or any model installed in Ollama.
 - Before the agents start, `check()` validates the key (hosted) or that Ollama runs and the model is installed
   (local), so a misconfiguration falls back to the rules at once instead of failing on the first axis.
-- Adapters call the providers' HTTPS APIs directly with `urllib` (no SDK).
+- Adapters call the providers' HTTP APIs directly with `urllib` (no SDK), except Copilot (see below).
 - Each adapter uses its provider's **structured output** feature so every agent step follows the step JSON
   schema (see record 02): a forced tool call for Claude, `response_format: json_schema` (strict) for OpenAI,
-  `responseSchema` for Gemini.
+  `responseSchema` for Gemini, `response_schema` for Copilot and `format` for Ollama (the last two reuse the
+  Gemini conversion, which strips `additionalProperties`).
 - Network errors, rate limits (429) and provider overloads (5xx) are retried twice with backoff, then turned
   into a common error type (`AuthError`, `RateLimited`, `ModelNotFound`, `LLMUnavailable`).
 - Key handling:
@@ -32,7 +33,9 @@ at reading code, follows instructions and reliably outputs JSON. The team has no
     audit ends. It is never stored, logged, echoed in SSE events or reports, and adapters scrub it from every
     error message.
   - **CLI**: the key is read from an environment variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
-    `GEMINI_API_KEY`), never from a command-line argument (which would end up in shell history).
+    `GEMINI_API_KEY`, `COPILOT_GITHUB_TOKEN`), never from a command-line argument (which would end up in shell
+    history).
+  - `auditor.json` is rejected if it contains any key whose name looks like a secret (`*key*`, `*token*`).
   - `auditor.json` holds the provider, model and options, **never the key**.
 - The model list in the UI is fetched from the provider's list-models endpoint with the user's key, which
   also validates the key before the audit starts.
@@ -56,8 +59,10 @@ at reading code, follows instructions and reliably outputs JSON. The team has no
 - **User choice**: companies are often already contracted with one provider and its data policy; letting
   them choose removes a blocker to adoption.
 - **Adapters over SDKs**: three official SDKs would add three dependency trees; the calls we need (chat with a
-  JSON schema, list models) are a few dozen lines each over HTTPS.
-- **Common interface**: adding a fourth provider (Mistral, a local model…) means writing one adapter.
+  JSON schema, list models) are 50 to 75 lines each over HTTPS. Copilot is the only exception, because it has
+  no public HTTP API.
+- **Common interface**: adding a provider (Mistral…) means writing one adapter and registering it in
+  `auditor/llm/__init__.py`; that is how Copilot and Ollama were added.
 - **Provider-default temperature**: forcing a value breaks some models; the OpenAI adapter drops a refused
   temperature and retries once.
 
@@ -82,3 +87,5 @@ at reading code, follows instructions and reliably outputs JSON. The team has no
 - Each provider has its own rate limits and error formats; adapters translate them into a common error type
   with a readable message.
 - Results can vary between providers and models; the report records which provider and model produced it.
+- The Copilot provider adds the only third-party dependency of the core (`github-copilot-sdk`) and raises the
+  minimum Python version to 3.11.

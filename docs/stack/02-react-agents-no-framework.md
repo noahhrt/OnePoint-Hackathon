@@ -11,10 +11,14 @@ the same way with Claude, ChatGPT and Gemini.
   passed through the provider's structured output feature restricts `action` to an enum of the tool names
   plus `answer`.
 - Steps are sent as alternating assistant/user messages, not as one ever-growing prompt.
-- Tools: `list_files`, `read_file`, `search_code` (exploration), `report_finding`, `dismiss_candidate`.
-- One agent per axis, orchestrated by `agents.py`; a budget of `max_steps` (25) steps per agent, reminded to the agent in its task, and an
-  agent that repeats the same call three times in a row is stopped, observations
-  truncated to 3,500 characters.
+- Tools: `list_files`, `read_file` (150 lines at a time), `search_code` (40 matches max) for exploration;
+  `list_candidates`, `dismiss_candidate` (triage of the scanner alerts) and `report_finding`.
+- One agent per axis, orchestrated by `agents.py`; a budget of `max_steps` (25) steps per agent, reminded to
+  the agent in its task and again when two steps are left; observations truncated to 3,500 characters.
+- Loop guards:
+  - the same call twice in a row gets a warning in the observation; a third time stops the agent;
+  - an **answer check** may refuse the final answer (twice at most) if the agent claims dismissals it never
+    made, or tries to finish after fewer than 3 checks while candidates are waiting and steps remain.
 - Axes as **plug-ins** (`auditor/axes/*.py`): `LABEL`, `MISSION`, `scan()`.
 
 ## Rationale
@@ -24,10 +28,11 @@ the same way with Claude, ChatGPT and Gemini.
 - **Reliability**: the enum prevents invented tool names and unparseable replies.
 - **Cost and latency**: each step only appends to the previous request, so providers' prompt caching applies to
   the repeated prefix (mission, tool list, earlier steps).
-- **Control and readability**: about 170 lines the whole team understands and can debug. Each step is an
+- **Control and readability**: about 200 lines the whole team understands and can debug. Each step is an
   event streamed as-is to the UI (thought, action, observation).
 - **Guards are easy to place**: `report_finding` rejects a file or line that doesn't exist; `read_file`
-  refuses to leave the repository. In a framework, these checks would be scattered.
+  refuses to leave the repository; the answer check stops an agent that would quit too early or misreport
+  its work (both seen with small local models). In a framework, these checks would be scattered.
 - **Already proven** in a previous team project: a direct time saver during the hackathon.
 - **One plug-in per axis**: each team member can own an axis without Git conflicts.
 - **Rules + agent hybrid**: `scan()` proposes fast, reliable candidates, and the agent triages them and looks

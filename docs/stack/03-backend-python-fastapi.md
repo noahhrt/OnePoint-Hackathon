@@ -8,7 +8,8 @@ progress live, download the report.
 - **Python 3.11+** (the minimum of the Copilot SDK), with the core (`auditor/`) using **only the standard library**
   apart from that SDK (`urllib`, `zipfile`,
   `subprocess`, `dataclasses`, `json`…).
-- **FastAPI + Uvicorn** for the API (`server.py`), the only Python dependencies.
+- **FastAPI + Uvicorn** for the API (`server.py`); with the Copilot SDK, the only runtime Python
+  dependencies (`requirements.txt`). Test tools are in `requirements-dev.txt`.
 - Progress streamed with **Server-Sent Events** (`GET /api/audits/{id}/events`).
 - Each audit runs in a **thread**. The provider and model arrive in the query string, the API key in the
   `X-Api-Key` header; the key lives only in the client object handed to that audit's thread.
@@ -16,6 +17,10 @@ progress live, download the report.
   `ollama`, it lists the locally installed models, without a key.
 - A lock (`local_lock`) lets only one audit use the local model at a time; others wait their turn. Hosted
   audits never wait.
+- Reports are downloadable as Markdown, standalone HTML or JSON (`/api/audits/{id}/report.md|html|json`,
+  see record 07).
+- Limits: uploads capped at 100 MB, the last 50 audits kept in memory (finished ones are pruned first); the
+  uploaded code is deleted and the provider client closed as soon as an audit ends.
 - The server also serves the built UI (`frontend/dist`): a single command in production.
 - Two entry points on the same core: CLI (`python3 -m auditor`) and API.
 
