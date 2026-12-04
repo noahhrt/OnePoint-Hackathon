@@ -80,7 +80,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertTrue(page.headers["content-type"].startswith("text/html"))
         self.assertIn("attachment", page.headers["content-disposition"])
-        self.assertIn("<h1>Rapport d&#x27;audit : demo", page.text)
+        self.assertIn("<h1>Rapport d'audit : demo", page.text)
 
     def test_key_never_comes_back(self):
         from tests.fakes import ScriptedClient
