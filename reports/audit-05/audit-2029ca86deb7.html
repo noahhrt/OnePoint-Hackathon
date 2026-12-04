@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rapport d'audit : audit-05-piscine</title>
+<style>
+:root{--ink:#16181d;--muted:#555b66;--line:#dfe2e7;--bg:#f4f5f7;--critical:#b3261e;--critical-bg:#fdecea;
+--major:#8a4b00;--major-bg:#fff3e0;--minor:#2f5d8a;--minor-bg:#e8f1fb}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.5;
+font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:32px 20px 48px}
+code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.86em;background:#eef0f3;
+padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+h1{font-size:1.7rem;line-height:1.2;margin:0 0 6px}
+h2{font-size:1.25rem;margin:0 0 12px}
+h3{font-size:1rem;margin:18px 0 8px}
+.meta,.muted{color:var(--muted)}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;margin-top:18px}
+.totals{display:flex;gap:14px;flex-wrap:wrap;margin-top:14px}
+.total{font-size:1.1rem}
+.sev{display:inline-block;font-size:.8rem;font-weight:600;padding:2px 9px;border-radius:999px}
+.sev.critical{color:var(--critical);background:var(--critical-bg)}
+.sev.major{color:var(--major);background:var(--major-bg)}
+.sev.minor{color:var(--minor);background:var(--minor-bg)}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:.95rem}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.score{font-weight:700}
+.limits{background:var(--major-bg);color:var(--major);border-radius:10px;padding:12px 16px;margin-top:16px}
+.limits ul{margin:6px 0 0;padding-left:20px}
+.axis{border-top:5px solid var(--axis)}
+.axis h2{color:var(--axis)}
+.note{font-style:italic;color:var(--muted)}
+.finding{border:1px solid var(--line);border-left:4px solid var(--sevc);border-radius:10px;padding:12px 16px;margin:10px 0}
+.finding h4{margin:0 0 6px;font-size:1rem}
+.finding dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0}
+.finding dt{color:var(--muted);font-weight:600}
+.finding dd{margin:0}
+footer{text-align:center;color:var(--muted);font-size:.85rem;margin-top:28px}
+@media print{body{background:#fff}.panel{border:0;padding:0}.finding{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Rapport d'audit : audit-05-piscine</h1>
+<p class="meta">Généré le 2026-12-04 à 16:12:37 en 349 s, agents : <code>GitHub Copilot · auto</code>.</p>
+<div class="totals">
+<span class="total"><strong>3 problèmes</strong></span>
+<span class="sev critical">0 critique</span>
+<span class="sev major">1 majeure</span>
+<span class="sev minor">2 mineures</span>
+</div>
+<p class="muted">18 fichiers analysés (15.0 Ko).</p>
+<p class="muted">1 fichier(s) exclu(s) de l'audit (tests, fixtures, exemples) : <code>tests/</code> (1).</p>
+</header>
+<section class="panel">
+<h2>Synthèse</h2>
+<p>Le dépôt présente trois écarts ciblés, dont un problème majeur d’accessibilité et deux améliorations mineures. Le risque le plus urgent est l’image sans attribut `alt`, qui peut empêcher les personnes utilisant un lecteur d’écran d’en comprendre le contenu. Priorité : ajouter un texte alternatif pertinent à cette image. Ensuite, ajouter le chargement différé et des dimensions aux images concernées afin de limiter les transferts inutiles et les décalages de mise en page. Enfin, retirer le `console.log` du code serveur destiné à la production.</p>
+<table>
+<thead><tr><th scope="col">Axe</th><th scope="col">Score indicatif</th><th scope="col">Critiques</th><th scope="col">Majeures</th><th scope="col">Mineures</th></tr></thead>
+<tbody>
+<tr><th scope="row">Accessibilité</th><td class="score">95/100</td><td>0</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">Sécurité</th><td class="score">100/100</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">Green IT</th><td class="score">98/100</td><td>0</td><td>0</td><td>2</td></tr>
+</tbody>
+</table>
+<div class="limits">
+<strong>Limites de cet audit</strong>
+<ul>
+<li>Agent Green IT interrompu : The model&#x27;s reasoning step was unreadable: &#x27;{&quot;thought&quot;:&quot;L’audit des candidats et des emplacements principaux est suffisammen&#x27;</li>
+</ul>
+</div>
+</section>
+<section class="panel axis" style="--axis:#6f42c1">
+<h2>Accessibilité</h2>
+<p class="note">Note de l'agent : L’image informative du plan reste enregistrée sous le candidat A3. Le contraste bleu sur fond blanc et l’image décorative vague sont écartés comme faux positifs ; aucun autre défaut n’a été confirmé dans les fichiers HTML ou JavaScript inspectés.</p>
+<h3><span class="sev major">Majeures</span> (1)</h3>
+<article class="finding" style="--sevc:var(--major)">
+<h4>F1 · Image sans attribut alt</h4>
+<dl>
+<dt>Emplacement</dt><dd><code>public/index.html:68</code> (règle A11Y-IMG-ALT)</dd>
+<dt>Extrait</dt><dd><code>&lt;img src=&quot;img/plan.svg&quot; width=&quot;480&quot; height=&quot;300&quot;&gt;</code></dd>
+<dt>Problème</dt><dd>L&#x27;image n&#x27;a pas d&#x27;attribut alt : un lecteur d&#x27;écran lit le nom du fichier ou l&#x27;ignore, et l&#x27;information qu&#x27;elle porte est perdue (WCAG 1.1.1, RGAA 1.1).</dd>
+<dt>Piste de correction</dt><dd>Décrire l&#x27;image (alt=&quot;Chaussures de course rouges&quot;) ou, si elle est purement décorative, mettre alt=&quot;&quot;.</dd>
+</dl>
+</article>
+</section>
+<section class="panel axis" style="--axis:#b3261e">
+<h2>Sécurité</h2>
+<p class="note">Note de l'agent : Aucun problème de sécurité confirmé sur l’axe OWASP Top 10. Je n’ai identifié ni secret, ni dépendance vulnérable, ni entrée utilisateur dangereuse dans les éléments consultés.</p>
+<p>Aucun problème détecté.</p>
+</section>
+<section class="panel axis" style="--axis:#1e7a46">
+<h2>Green IT</h2>
+<h3><span class="sev minor">Mineures</span> (2)</h3>
+<article class="finding" style="--sevc:var(--minor)">
+<h4>F2 · Images sans lazy-loading ni dimensions</h4>
+<dl>
+<dt>Emplacement</dt><dd><code>public/index.html:14</code> (règle GREEN-IMG-ATTR)</dd>
+<dt>Extrait</dt><dd><code>&lt;img src=&quot;img/logo.svg&quot; alt=&quot;Piscine des Tilleuls&quot; width=&quot;160&quot; height=&quot;40&quot;&gt;</code></dd>
+<dt>Problème</dt><dd>Dans cette page : 3 image(s) sans loading=&quot;lazy&quot; (ligne(s) 14, 43, 68), soit 1,0 Ko téléchargés dès l&#x27;ouverture de la page ; 1 sans width/height (ligne(s) 43). Sans lazy-loading, toutes les images sont téléchargées même si le visiteur ne fait pas défiler la page ; sans dimensions, la mise en page est recalculée à chaque image chargée.</dd>
+<dt>Piste de correction</dt><dd>&lt;img src=&quot;p1.webp&quot; width=&quot;120&quot; height=&quot;120&quot; loading=&quot;lazy&quot; alt=&quot;…&quot;&gt; (sauf l&#x27;image principale visible au chargement, qui reste sans lazy).</dd>
+</dl>
+</article>
+<article class="finding" style="--sevc:var(--minor)">
+<h4>F3 · 1 console.log laissé(s) en production</h4>
+<dl>
+<dt>Emplacement</dt><dd><code>src/server.js:40</code> (règle GREEN-DEBUG)</dd>
+<dt>Extrait</dt><dd><code>console.log(&quot;Piscine des Tilleuls sur le port &quot; + port);</code></dd>
+<dt>Problème</dt><dd>1 appel(s) de debug dans ce fichier (ligne(s) 40) : chaque appel sérialise ses arguments et écrit dans la console ou les journaux à chaque passage, pour rien en production.</dd>
+<dt>Piste de correction</dt><dd>Les supprimer, ou passer par un logger avec un niveau (logging.debug / un logger front désactivé en production) ; retirer les console.* au build (esbuild --drop:console).</dd>
+</dl>
+</article>
+</section>
+<section class="panel">
+<h2>Alertes écartées par les agents</h2>
+<table>
+<thead><tr><th scope="col">Alerte</th><th scope="col">Emplacement</th><th scope="col">Raison</th></tr></thead>
+<tbody>
+<tr><td>Contraste insuffisant (1.00:1)</td><td><code>public/css/style.css:16</code></td><td>Faux positifs : --bleu (#0b4f7c) offre un contraste suffisant sur le fond blanc ou est utilisé avec du blanc sur fond bleu, et l’image vague est décorative avec alt=&quot;&quot;.</td></tr>
+<tr><td>Image avec alt vide (décorative ?)</td><td><code>public/index.html:43</code></td><td>Faux positifs : --bleu (#0b4f7c) offre un contraste suffisant sur le fond blanc ou est utilisé avec du blanc sur fond bleu, et l’image vague est décorative avec alt=&quot;&quot;.</td></tr>
+</tbody>
+</table>
+</section>
+<footer>Rapport généré par l'agent d'audit OnePoint.</footer>
+</main>
+</body>
+</html>
