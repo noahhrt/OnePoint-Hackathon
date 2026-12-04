@@ -85,7 +85,7 @@ En développement de l'interface : `uvicorn server:app --reload --port 8000` et 
 ```bash
 export ANTHROPIC_API_KEY=...                                 # ou OPENAI_API_KEY, GEMINI_API_KEY, COPILOT_GITHUB_TOKEN
 python3 -m auditor samples/demo-shop                         # dossier, Claude par défaut
-python3 -m auditor projet.zip -o rapport.md --json rapport.json
+python3 -m auditor projet.zip -o rapport.md --json rapport.json --html rapport.html
 python3 -m auditor https://github.com/org/projet --provider openai --model gpt-5.4
 python3 -m auditor samples/demo-shop --provider copilot              # jeton dans COPILOT_GITHUB_TOKEN
 python3 -m auditor samples/demo-shop --provider ollama               # modèle local, sans clé
@@ -112,7 +112,7 @@ Modèles par défaut : `claude-sonnet-5-5`, `gpt-5.4-mini`, `gemini-3.5-flash`, 
 | POST | `/api/audits?provider=…&model=…&llm=true` | en-tête `X-Api-Key` ; corps : un `.zip` (`Content-Type: application/zip`) ou `{"git_url": "https://…"}` |
 | GET | `/api/audits/{id}/events` | flux SSE : phases, étapes des agents, ajouts, puis le rapport |
 | GET | `/api/audits/{id}` | statut et rapport |
-| GET | `/api/audits/{id}/report.md` · `report.json` | téléchargements |
+| GET | `/api/audits/{id}/report.md` · `report.html` · `report.json` | téléchargements |
 | GET | `/api/providers` | fournisseurs et modèles par défaut |
 | POST | `/api/models` | en-tête `X-Api-Key`, corps `{"provider": "…"}` : modèles accessibles avec la clé (vérifie la clé) ; `"ollama"` : modèles locaux, sans clé |
 
