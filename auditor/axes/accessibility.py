@@ -37,7 +37,9 @@ LABEL = "Accessibilité"
 MISSION = """\
 You are a web accessibility auditor (WCAG 2.1 level AA, French RGAA 4.1). Look for:
 - images without a relevant text alternative (missing alt, alt that is a file name or "image", \
-informative SVG without a name), and media without captions or with autoplay;
+informative SVG without a name), and media without captions or with autoplay. A missing alt is \
+always a problem, even on a decorative image: screen readers then read the file name. Never \
+dismiss it because the image "could be decorative": keep it, with alt="" as the fix;
 - form fields without a label (a placeholder or a title is not a label), personal fields \
 (email, phone, name, address) without autocomplete;
 - incoherent heading structure (skipped levels, several or no h1, empty headings);
@@ -189,8 +191,28 @@ def _contrast_finding(f: RepoFile, line: int, text: str, fg: RGB, bg: RGB, large
               f"Le texte {hexa(fg)} sur le fond {hexa(bg)} a un contraste de {ratio:.2f}:1, sous le minimum de "
               f"{needed:g}:1 {'pour le grand texte ' if large else ''}(WCAG 1.4.3, RGAA 3.2). Il est difficile à "
               "lire pour les personnes malvoyantes, daltoniennes, ou sur un écran au soleil.",
-              f"Foncer le texte ou éclaircir le fond pour atteindre {needed:g}:1, par ex. color: #595959 sur "
-              "#ffffff (7:1) ou #767676 (4.54:1).")
+              _contrast_fix(fg, bg, needed))
+
+
+def suggest_color(fg: RGB, bg: RGB, needed: float) -> RGB:
+    """The colour closest to fg, same hue, darkened (light background) or lightened (dark background)
+    just enough to reach the needed contrast on bg."""
+    target = (0, 0, 0) if contrast_ratio(bg, (0, 0, 0)) >= contrast_ratio(bg, (255, 255, 255)) else (255, 255, 255)
+    for step in range(1, 101):
+        t = step / 100
+        c = tuple(round(a + (b - a) * t) for a, b in zip(fg, target))
+        if contrast_ratio(c, bg) >= needed:
+            return c
+    return target
+
+
+def _contrast_fix(fg: RGB, bg: RGB, needed: float) -> str:
+    hexa = lambda c: "#%02x%02x%02x" % c  # noqa: E731
+    c = suggest_color(fg, bg, needed)
+    verb = "Foncer" if sum(c) < sum(fg) else "Éclaircir"
+    return (f"{verb} le texte pour atteindre {needed:g}:1 sur ce fond, par ex. color: {hexa(c)} "
+            f"({contrast_ratio(c, bg):.2f}:1 sur {hexa(bg)}) : la teinte la plus proche de {hexa(fg)} qui passe. "
+            "Sinon, changer la couleur du fond.")
 
 
 # =============================================================================================
@@ -639,6 +661,35 @@ def _critical_reason(node: Node) -> str | None:
     return None
 
 
+def _attr(value: str) -> str:
+    return value.replace('"', "&quot;")
+
+
+def _keyboard_fix(node: Node, tag: str) -> str:
+    """The native element to use instead, built from this element's own text and handler."""
+    label = text_content(node)[:60] or "…"
+    handler = (node.get("onclick") or "").strip()
+    if _NAV_JS.search(handler):
+        return f"C'est une navigation : utiliser un vrai lien, <a href=\"/page\">{label}</a>."
+    submit = "form" in {a.tag for a in node.ancestors()} and not handler
+    kind = "submit" if submit else "button"
+    attrs = "".join(f' {k}="{_attr(node.get(k))}"' for k in ("class", "id") if node.get(k))
+    attrs += f' onclick="{_attr(handler)}"' if handler else ""
+    return ("Utiliser un bouton natif, focusable et activable au clavier (Entrée, Espace) : "
+            f"<button type=\"{kind}\"{attrs}>{label}</button> à la place du <{tag}>.")
+
+
+def _label_fix(node: Node, tag: str, kind: str) -> str:
+    """A <label> for this field, reusing its id (or name) and its placeholder as the wording."""
+    ident = node.get("id") or node.get("name") or "champ"
+    text = (node.get("placeholder") or "").strip() or "Intitulé du champ"
+    attrs = "".join(f' {k}="{_attr(v)}"' for k, v in node.attrs.items()
+                    if k not in ("id", "placeholder") and v is not None)
+    if kind in ("email", "tel") and "autocomplete" not in node.attrs:
+        attrs += f' autocomplete="{kind}"'
+    return f"<label for=\"{_attr(ident)}\">{text}</label>\n<{tag} id=\"{_attr(ident)}\"{attrs}>"
+
+
 def check_html(f: RepoFile, content: str, doc: Document, ctx: CssContext) -> list[Finding]:
     lines = content.splitlines()
     out: list[Finding] = []
@@ -744,8 +795,8 @@ def check_html(f: RepoFile, content: str, doc: Document, ctx: CssContext) -> lis
                     add("A11Y-IMG-ALT", "minor", "Texte alternatif non descriptif", node,
                         f"alt=\"{alt}\" ne décrit pas l'image : le nom de fichier ou un mot générique n'apporte "
                         "rien à qui ne la voit pas (WCAG 1.1.1, RGAA 1.3).",
-                        "Décrire le contenu ou la fonction de l'image, par ex. alt=\"Logo DemoShop, retour à "
-                        "l'accueil\".")
+                        "Décrire le contenu ou la fonction de l'image, par ex. alt=\"Logo de la boutique, "
+                        "retour à l'accueil\" pour un logo cliquable.")
         if tag == "svg" and not hidden and not node.get("aria-label") and not node.get("aria-labelledby") \
                 and not any(text_content(t) for t in node.elements("title")) \
                 and not any(a.tag == "svg" for a in node.ancestors()):
@@ -767,8 +818,7 @@ def check_html(f: RepoFile, content: str, doc: Document, ctx: CssContext) -> lis
                 add("A11Y-LABEL", "major", "Champ de formulaire sans étiquette", node,
                     f"Ce champ <{tag}> n'a ni <label> associé, ni aria-label : un lecteur d'écran annonce « zone "
                     f"d'édition » sans dire quoi saisir (WCAG 1.3.1 / 4.1.2, RGAA 11.1).{hint}",
-                    "<label for=\"email\">Adresse e-mail</label>\n<input id=\"email\" type=\"email\" "
-                    "autocomplete=\"email\">")
+                    _label_fix(node, tag, kind))
             if tag == "input" and kind in _AUTOCOMPLETE_TYPES and "autocomplete" not in node.attrs and (
                     kind in ("email", "tel") or _PERSONAL.search(node.get("name") or "")
                     or _PERSONAL.search(node.get("id") or "")):
@@ -790,8 +840,7 @@ def check_html(f: RepoFile, content: str, doc: Document, ctx: CssContext) -> lis
                     "n'est pas annoncé comme bouton ou lien" + (f" ; il porte {reason}, inaccessible sans souris"
                                                                 if reason else "")
                     + " (WCAG 2.1.1 / 4.1.2, RGAA 7.3).",
-                    "Utiliser l'élément natif : <button type=\"submit\">S'inscrire</button> pour une action, "
-                    "<a href=\"/\">DemoShop</a> pour une navigation.")
+                    _keyboard_fix(node, tag))
         if tag == "a" and onclick:
             href = (node.get("href") or "").strip().lower()
             if "href" not in node.attrs or href in ("", "#") or href.startswith("javascript:"):

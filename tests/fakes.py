@@ -24,6 +24,9 @@ class ScriptedClient:
     def check(self):
         self.list_models()
 
+    def close(self):
+        pass
+
     def chat(self, messages, schema=None):
         self.calls.append(messages)
         if self.error:

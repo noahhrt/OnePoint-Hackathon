@@ -9,7 +9,8 @@ Règles déterministes (identifiants stables, repris dans le rapport) :
   GREEN-LOOP-REQUEST requête réseau ou base de données dans une boucle (N+1)
   GREEN-DATA         SELECT *, liste renvoyée sans LIMIT ni pagination, find({})
   GREEN-LOOP-COST    DOM, mise en page, parsing ou lecture de fichier dans une boucle
-  GREEN-THIRD-PARTY  scripts tiers bloquants, Google Fonts trop chargé, traceurs
+  GREEN-THIRD-PARTY  scripts tiers bloquants, Google Fonts trop chargé, traceurs, cartes et lecteurs vidéo
+                     chargés dès l'ouverture (y compris ajoutés par le JS de la page)
   GREEN-FONT         polices hors woff2, @font-face sans font-display, trop de fichiers de police
   GREEN-DEBUG        console.log / print laissés dans le code applicatif (un candidat par fichier)
 
@@ -51,7 +52,10 @@ headers, static files).
 Check the real usage before reporting: how many functions of a library are actually called, \
 whether a repeated request could be grouped or cached, whether an image is displayed smaller than \
 its real size (compare the width/height or CSS in the page with the file).
-Always quantify: current weight, estimated saving in KB, requests per minute per user.
+Always quantify: current weight, estimated saving in KB, requests per minute per user. Use \
+decimal units (1 Ko = 1 000 octets, 1 Mo = 1 000 000 octets) and the scanners' figures, so the \
+report gives one number for one file. An image or a font is a whole-file finding: do not report \
+a line for it, and do not report again an asset that is already a candidate.
 Severity on this axis: "critical" = waste on every page load or continuously for every user \
 (image over 1 MB on a page, polling under 5 s, N+1 query on a main route); "major" = clear, \
 avoidable overhead (heavy library for a trivial use, requests in a loop, more than 4 font \
@@ -325,6 +329,74 @@ def _resource_url(t: _Tag) -> str:
     return t.attrs.get("src", "")
 
 
+def _sentence(text: str) -> str:
+    """Upper-case the first letter only (str.capitalize would lower-case DNS, TLS, Ko…)."""
+    return text[:1].upper() + text[1:]
+
+
+def _unminified(url: str) -> bool:
+    path = urlsplit(url if not url.startswith("//") else "https:" + url).path.lower()
+    return path.endswith(".js") and not path.endswith((".min.js", ".prod.js", ".production.js"))
+
+
+# Third-party widgets heavy enough to matter on their own: (url pattern, what it is, weight, fix).
+HEAVY_EMBEDS = (
+    (re.compile(r"maps\.googleapis\.com/maps/api/js|google\.[a-z.]+/maps/embed|api-maps\.yandex|"
+                r"api\.mapbox\.com/mapbox-gl-js", re.I),
+     "Carte interactive", "plusieurs centaines de Ko de scripts, de tuiles et d'images (approximation), et des "
+     "dizaines de requêtes",
+     "Afficher une image statique de la carte avec un lien « Ouvrir la carte », ou ne charger la carte qu'au "
+     "clic ou quand elle devient visible (IntersectionObserver) ; pour une <iframe>, ajouter loading=\"lazy\"."),
+    (re.compile(r"youtube(?:-nocookie)?\.com/(?:embed|iframe_api)|player\.vimeo\.com|"
+                r"platform\.twitter\.com/widgets|connect\.facebook\.net/[\w_]+/sdk", re.I),
+     "Lecteur ou widget social intégré", "≈ 500 Ko à 1 Mo de scripts avant toute interaction (approximation)",
+     "Afficher une miniature ou un lien, et ne charger le lecteur qu'au clic ; pour une <iframe>, ajouter "
+     "loading=\"lazy\"."),
+)
+_DYN_SCRIPT = re.compile(r"""\.src\s*=\s*["'`]((?:https?:)?//[^"'`\s]+)|"""
+                         r"""(?:import|getScript|loadScript)\s*\(\s*["'`]((?:https?:)?//[^"'`\s]+)""")
+
+
+def _heavy_embed(url: str):
+    return next((e for e in HEAVY_EMBEDS if e[0].search(url)), None)
+
+
+def _runs_at_load(content: str, offset: int) -> tuple[bool, str | None]:
+    """Is the code at `offset` run when the page loads? (top level, or a function called at top level
+    or on DOMContentLoaded/load). Returns (answer, enclosing function name)."""
+    fn = None
+    for m in re.finditer(r"function\s+([\w$]+)\s*\(|(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?"
+                         r"(?:function\b|\([^)]*\)\s*=>)", content[:offset]):
+        fn = m[1] or m[2]
+    if fn is None:
+        return True, None
+    name = re.escape(fn)
+    called = re.search(r"^" + name + r"\s*\(", content, re.M) or re.search(
+        r"(?:DOMContentLoaded|[\"']load[\"'])\s*,\s*" + name + r"\b|onload\s*=\s*" + name + r"\b", content)
+    return bool(called), fn
+
+
+def _dynamic_scripts(repo: Repo, page: RepoFile, tags: list[_Tag]):
+    """Third-party scripts that the page's own JS files add at run time: [(file, line, url, at_load, fn)]."""
+    base = PurePosixPath(page.path).parent
+    known = {r.path for r in repo.files}
+    out = []
+    for t in tags:
+        src = t.attrs.get("src", "").split("?")[0]
+        if t.tag != "script" or not src or _EXTERNAL.match(src):
+            continue
+        path = src.lstrip("/") if src.startswith("/") else (base / src).as_posix()
+        path = PurePosixPath(*[p for p in PurePosixPath(path).parts if p != "."]).as_posix()
+        if path not in known:
+            continue
+        content = repo.read_text(path)
+        js = next(r for r in repo.files if r.path == path)
+        for m in _DYN_SCRIPT.finditer(content):
+            at_load, fn = _runs_at_load(content, m.start())
+            out.append((js, line_of(content, m.start()), m[1] or m[2], at_load, fn, content))
+    return out
+
+
 def scan_html(repo: Repo) -> list[Finding]:
     out = []
     for f, content in iter_text_files(repo, HTML_EXTS):
@@ -332,9 +404,34 @@ def scan_html(repo: Repo) -> list[Finding]:
         tags = html_tags(content)
         external = [t for t in tags if _EXTERNAL.match(_resource_url(t))
                     and not (t.tag == "link" and t.attrs.get("rel", "").lower() in ("preconnect", "dns-prefetch"))]
-        hosts = sorted({_host(_resource_url(t)) for t in external})
-        total = (f" La page charge {len(external)} ressource(s) tierce(s) au total ({', '.join(hosts)})."
-                 if external else "")
+        dynamic = _dynamic_scripts(repo, f, tags)
+        hosts = sorted({_host(_resource_url(t)) for t in external} | {_host(d[2]) for d in dynamic})
+        count = len(external) + len(dynamic)
+        total = (f" La page charge {count} ressource(s) tierce(s) au total ({', '.join(hosts)})."
+                 if count else "")
+
+        # GREEN-THIRD-PARTY: heavy widgets (maps, video players) loaded on every visit
+        for js, n, url, at_load, fn, js_content in dynamic:
+            embed = _heavy_embed(url)
+            if not (embed and at_load):
+                continue
+            _, what, weight, fix = embed
+            js_lines = js_content.splitlines()
+            how = f"dans {fn}(), appelée au chargement de la page" if fn else "au chargement de la page"
+            out.append(_f("GREEN-THIRD-PARTY", "major", f"{what} chargée dès l'ouverture : {_host(url)}", js, n,
+                          js_lines[n - 1] if n <= len(js_lines) else "",
+                          f"{js.path} ajoute un script de {_host(url)} {how} : {weight}, téléchargés à chaque "
+                          "visite, même si le visiteur ne fait jamais défiler la page jusqu'à ce bloc." + total,
+                          fix))
+        for t in tags:
+            url = t.attrs.get("src", "")
+            embed = _heavy_embed(url) if t.tag == "iframe" else None
+            if embed and t.attrs.get("loading", "").lower() != "lazy":
+                _, what, weight, fix = embed
+                out.append(_f("GREEN-THIRD-PARTY", "major", f"{what} chargée dès l'ouverture : {_host(url)}", f,
+                              t.line, lines[t.line - 1] if t.line <= len(lines) else "",
+                              f"Cette <iframe> de {_host(url)} est chargée avec la page, sans loading=\"lazy\" : "
+                              f"{weight}, téléchargés à chaque visite." + total, fix))
 
         # GREEN-THIRD-PARTY
         for t in tags:
@@ -371,19 +468,26 @@ def scan_html(repo: Repo) -> list[Finding]:
                 title = f"Traceur tiers : {host}"
             why = []
             lib = next((h for h in HEAVY_LIBS.values() if h.lang == "js" and _CDN[h.name].search(urlsplit(url).path)), None)
+            raw = lib is not None and _unminified(url)
             if blocking:
+                weight = (f" ({lib.weight} en version minifiée ; ici la version non minifiée, environ 3 fois plus "
+                          "lourde)" if raw else f" ({lib.weight}, approximation)") if lib else ""
                 why.append("ce script externe est chargé dans le <head> sans async ni defer : le navigateur arrête "
-                           "l'affichage de la page le temps d'1 requête de plus vers un autre domaine (résolution DNS "
-                           "et connexion TLS : souvent 100 à 300 ms sur mobile), du téléchargement"
-                           + (f" ({lib.weight}, approximation)" if lib else "") + " et de l'exécution du script")
+                           "l'affichage de la page le temps d'une requête de plus vers un autre domaine (résolution "
+                           "DNS et connexion TLS : souvent 100 à 300 ms sur mobile), du téléchargement"
+                           + weight + " et de l'exécution du script")
             if tracker:
                 why.append("c'est un outil d'analyse ou de suivi : requêtes et calculs supplémentaires à chaque page "
                            "vue, sans bénéfice pour l'utilisateur")
+            fix = ("Supprimer le script s'il n'est pas utilisé ; sinon ajouter defer et l'héberger avec le site"
+                   + (", en version minifiée (.min.js)" if raw else "") + ".")
+            if tracker:
+                fix = ("Supprimer le traceur s'il n'est pas indispensable ; sinon le charger en async et préférer "
+                       "une mesure d'audience sans cookie et côté serveur (journaux, Matomo auto-hébergé).")
+            elif lib is not None:
+                fix += f" Mieux : s'en passer ({lib.default_alternative}), voir l'alerte GREEN-HEAVY-DEP."
             out.append(_f("GREEN-THIRD-PARTY", "major" if blocking else "minor", title, f, t.line, text,
-                          (" ; ".join(why) + ".").capitalize() + total,
-                          "Supprimer le script s'il n'est pas utilisé ; sinon ajouter defer (ou async pour un "
-                          "traceur), l'héberger avec le site, et préférer une mesure d'audience sans cookie et "
-                          "côté serveur (journaux, Matomo auto-hébergé)."))
+                          _sentence(" ; ".join(why) + ".") + total, fix))
 
         # GREEN-IMG-ATTR
         missing_lazy = [t.line for t in tags if t.tag == "img" and t.attrs.get("loading", "").lower() != "lazy"]
@@ -450,7 +554,16 @@ HEAVY_LIBS = {   # Approximate weights (min+gzip for the browser), not measured:
                        "les méthodes natives d'Array et d'Object, ou un import ciblé (lodash-es/size)"),
     "jquery": HeavyLib("jquery", "≈ 30 Ko min+gzip", "js", ("$", "jQuery"),
                        {"$()": "document.querySelector / querySelectorAll", "ajax": "fetch()", "get": "fetch()",
-                        "on": "addEventListener", "addClass": "classList.add", "hide": "element.hidden = true"},
+                        "getJSON": "fetch(url).then(r => r.json())", "post": "fetch(url, { method: 'POST' })",
+                        "on": "addEventListener", "off": "removeEventListener", "click": "addEventListener('click')",
+                        "addClass": "classList.add", "removeClass": "classList.remove",
+                        "toggleClass": "classList.toggle", "hasClass": "classList.contains",
+                        "hide": "element.hidden = true", "show": "element.hidden = false",
+                        "text": "element.textContent", "html": "element.innerHTML (textContent si c'est du texte)",
+                        "val": "input.value", "attr": "getAttribute / setAttribute",
+                        "removeAttr": "element.removeAttribute()", "css": "element.style",
+                        "append": "element.append()", "remove": "element.remove()", "each": "forEach()",
+                        "ready": "<script defer> ou DOMContentLoaded"},
                        "querySelector, addEventListener, classList et fetch natifs"),
     "axios": HeavyLib("axios", "≈ 14 Ko min+gzip", "js", ("axios",),
                       {"get": "fetch(url)", "post": "fetch(url, { method: 'POST', body })", "axios()": "fetch()"},
@@ -574,7 +687,7 @@ def scan_heavy_deps(repo: Repo) -> list[Finding]:
                 for t in html_tags(content):
                     if t.tag == "script" and _EXTERNAL.match(t.attrs.get("src", "")) \
                             and _CDN[lib.name].search(urlsplit(t.attrs["src"]).path or t.attrs["src"]):
-                        cdn.append((f, t.line))
+                        cdn.append((f, t.line, t.attrs["src"]))
         if not imports and not cdn:
             continue  # declared only: GREEN-UNUSED-DEP's job
         aliases = set().union(*(a for _, _, a, _ in imports)) if imports else set()
@@ -590,17 +703,23 @@ def scan_heavy_deps(repo: Repo) -> list[Finding]:
                     used_lines.append(f"{f.path}:{n}")
         double = bool(cdn and imports)
         where_import = imports[0] if imports else None
-        f0, line0 = (where_import[0], where_import[1]) if where_import else cdn[0]
+        f0, line0 = (where_import[0], where_import[1]) if where_import else cdn[0][:2]
         content0 = repo.read_text(f0.path).splitlines()
         alts = [f"{fn} → {lib.alternatives[fn.rstrip('()') if fn.endswith('()') and fn.rstrip('()') in lib.alternatives else fn]}"
                 for fn in sorted(used) if (fn.rstrip("()") if fn.endswith("()") else fn) in lib.alternatives
                 or fn in lib.alternatives]
+        covered = {fn for fn in used if fn in lib.alternatives or fn.rstrip("()") in lib.alternatives}
+        missing = sorted(used - covered)
         few = len(used) <= 3
         severity = "major" if (few or double) else "minor"
         facts = []
         if double:
-            facts.append(f"{lib.name} est chargé deux fois : par un CDN ({', '.join(f'{f.path}:{n}' for f, n in cdn)}) "
+            facts.append(f"{lib.name} est chargé deux fois : par un CDN ({', '.join(f'{f.path}:{n}' for f, n, _ in cdn)}) "
                          f"et par npm ({', '.join(f'{f.path}:{n}' for f, n, _, _ in imports) or 'package.json'})")
+        raw = [url for _, _, url in cdn if _unminified(url)]
+        if raw:
+            facts.append(f"la version chargée n'est pas minifiée ({PurePosixPath(urlsplit(raw[0]).path).name}) : "
+                         "environ 3 fois plus lourde que la version .min.js")
         if not used:
             facts.append(f"aucune fonction de {lib.name} n'est appelée dans le code")
         else:
@@ -614,8 +733,9 @@ def scan_heavy_deps(repo: Repo) -> list[Finding]:
         out.append(_f("GREEN-HEAVY-DEP", severity, title, f0, line0,
                       content0[line0 - 1] if line0 <= len(content0) else "",
                       f"{lib.name} pèse {lib.weight} (approximation) ; " + " ; ".join(facts) + ".",
-                      ("Remplacer par du natif : " + " ; ".join(alts) + "." if alts else
-                       f"Remplacer par {lib.default_alternative}.")
+                      ("Remplacer par du natif : " + " ; ".join(alts) + "."
+                       + (f" Pour {', '.join(missing)} : {lib.default_alternative}." if missing else "")
+                       if alts else f"Remplacer par {lib.default_alternative}.")
                       + (" Et ne le charger qu'une fois : retirer le <script> du CDN." if double else "")
                       + ("" if alts or not used else f" Alternative générale : {lib.default_alternative}.")))
     return out

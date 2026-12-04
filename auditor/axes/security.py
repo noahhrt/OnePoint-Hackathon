@@ -2,7 +2,8 @@
 
 Règles déterministes (identifiants stables, repris dans le rapport) :
   SEC-SECRET  secrets commités : fichiers .env, clés AWS, clés privées, chaînes de connexion,
-              affectations de mots de passe / jetons / clés d'API
+              affectations de mots de passe / jetons / clés d'API ; une clé Google (AIza…) dans du code
+              exécuté par le navigateur est « majeure » : elle est publique par nature, il faut la restreindre
   SEC-SQLI    requête SQL construite par f-string, concaténation, % ou ${} passée à execute/query/raw
   SEC-CMDI    os.system, os.popen, subprocess(shell=True), child_process.exec, eval/exec d'une variable
   SEC-XSS     innerHTML & co. avec une valeur non littérale, dangerouslySetInnerHTML, v-html,
@@ -86,6 +87,7 @@ _PLACEHOLDER = re.compile(
 SECRET_PATTERNS = [
     ("aws", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("private_key", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY")),
+    ("google", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("conn", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s:/@\"'<>]+:(?P<value>[^\s@\"'<>/]+)@[^\s\"'<>]+", re.I)),
     ("assign", re.compile(
         r"[\w.-]*(?:secret|password|passwd|pwd|api[_-]?key|apikey|token|access[_-]?key|private[_-]?key)"
@@ -107,6 +109,19 @@ SECRET_TEXT = {
              "Une URL de connexion contient l'identifiant et le mot de passe en clair.",
              "Changer le mot de passe et construire l'URL depuis une variable d'environnement, "
              "par ex. os.environ[\"DATABASE_URL\"]."),
+    "google": ("Clé d'API Google commitée",
+               "Une clé d'API Google (AIza…) est écrite en clair dans du code serveur. Toute personne qui lit le "
+               "dépôt peut l'utiliser, et la facturation des API Google retombe sur le compte du projet.",
+               "Révoquer la clé dans la console Google Cloud, en créer une restreinte, la lire depuis "
+               "l'environnement (os.environ / process.env) et purger l'historique Git."),
+    "google_browser": ("Clé d'API Google non protégée",
+                       "Une clé d'API Google (AIza…) est écrite dans du code exécuté par le navigateur. Elle sera "
+                       "forcément visible par les visiteurs : ce n'est pas un secret, mais si elle n'est pas "
+                       "restreinte, n'importe qui peut la réutiliser sur son propre site, et la facturation des API "
+                       "Google retombe sur le compte du projet. Le dépôt ne permet pas de vérifier ces restrictions.",
+                       "Dans la console Google Cloud (Identifiants), restreindre la clé aux référents HTTP du site "
+                       "(https://mon-site.fr/*) et aux seules API utilisées (ex. Maps JavaScript API), et fixer un "
+                       "quota. La déplacer dans un fichier de configuration non versionné reste une bonne pratique."),
     "assign": ("Secret écrit en dur dans le code",
                "Un mot de passe, un jeton ou une clé d'API est écrit en clair. Il est visible par "
                "toute personne ayant accès au dépôt et reste dans l'historique Git.",
@@ -125,6 +140,22 @@ def _is_env_file(f: RepoFile) -> bool:
     if name != ".env" and not name.startswith(".env."):
         return False
     return not (set(name.split(".")[2:]) & ENV_TEMPLATES)
+
+
+_BROWSER_EXTS = {".html", ".htm", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".vue", ".svelte"}
+_SERVER_JS = re.compile(r"\brequire\(\s*[\"'](?:express|http|https|fs|koa|fastify|pg|mysql2?|mongoose)[\"']|"
+                        r"\bfrom\s+[\"'](?:express|koa|fastify|fs|http|node:[\w/]+)[\"']|process\.env|"
+                        r"\bapp\.listen\(|module\.exports\b")
+
+
+def _runs_in_browser(f: RepoFile, content: str) -> bool:
+    """Front-end code: a page or a script with no server-side marker (Node modules, process.env…)."""
+    if f.ext not in _BROWSER_EXTS:
+        return False
+    parts = {p.lower() for p in PurePosixPath(f.path).parts[:-1]}
+    if parts & {"server", "api", "backend", "routes", "functions", "lambda"}:
+        return False
+    return f.ext in (".html", ".htm", ".vue", ".svelte") or not _SERVER_JS.search(content)
 
 
 def scan_secrets(repo: Repo) -> list[Finding]:
@@ -155,8 +186,11 @@ def scan_secrets(repo: Repo) -> list[Finding]:
                 if (f.path, n) in seen or (kind in ("conn", "assign") and _PLACEHOLDER.search(value)):
                     continue
                 seen.add((f.path, n))
+                severity = "critical"
+                if kind == "google" and _runs_in_browser(f, content):
+                    kind, severity = "google_browser", "major"
                 title, desc, fix = SECRET_TEXT[kind]
-                out.append(_f("SEC-SECRET", "critical", title, f, n, _redact(lines[n - 1], value), desc, fix))
+                out.append(_f("SEC-SECRET", severity, title, f, n, _redact(lines[n - 1], value), desc, fix))
     return out
 
 

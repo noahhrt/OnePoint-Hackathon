@@ -132,4 +132,6 @@ class FindingStore:
             return False
         if a.rule and a.rule == b.rule:
             return a.line == b.line
+        if a.line is None and b.line is None and a.file and not (a.rule and b.rule):
+            return True   # two whole-file findings (an image, a manifest…) from a scanner and an agent
         return a.line is not None and a.line == b.line and a.title.lower() == b.title.lower()
