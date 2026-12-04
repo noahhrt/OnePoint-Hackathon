@@ -7,9 +7,9 @@ ADR format (context, decision, rationale, alternatives considered, consequences)
 
 | Layer | Choice | Record |
 |---|---|---|
-| Language model | Hosted provider chosen by the user (Claude, ChatGPT or Gemini) with their own API key, or a local model through Ollama | [01](01-llm-providers-user-key.md) |
+| Language model | Hosted provider chosen by the user (Claude, ChatGPT, Gemini or GitHub Copilot) with their own key or token, or a local model through Ollama | [01](01-llm-providers-user-key.md) |
 | Agents | Custom ReAct loop, no LLM framework | [02](02-react-agents-no-framework.md) |
-| Backend | Python 3.10+ (standard library) + FastAPI / Uvicorn, SSE | [03](03-backend-python-fastapi.md) |
+| Backend | Python 3.11+ (standard library, plus the Copilot SDK) + FastAPI / Uvicorn, SSE | [03](03-backend-python-fastapi.md) |
 | Frontend | React 19 + Vite, no UI library | [04](04-frontend-react-vite.md) |
 | Repository ingestion | Zip or shallow Git clone, never executed | [05](05-repository-ingestion.md) |
 | Tests | `unittest` + scripted fake LLM client | [06](06-tests.md) |
@@ -26,6 +26,7 @@ server.py (FastAPI) ── audit thread ──► auditor/agents.py
                                            ├─ axes/*.scan()  deterministic rules (optional)
                                            ├─ react/loop.py  one ReAct agent per axis
                                            │     └─ llm/     one adapter per provider ──HTTPS──► Anthropic / OpenAI / Google API
+                                           │                                          ├─SDK────► GitHub Copilot
                                            │                                          └─HTTP───► Ollama (localhost:11434)
                                            └─ report.py      Markdown + JSON report
 ```
@@ -38,7 +39,7 @@ server.py (FastAPI) ── audit thread ──► auditor/agents.py
 2. **The API key is a secret, handled as one.** It is kept in memory for the duration of the audit only:
    never written to disk, logged, put in a report or sent anywhere other than the chosen provider.
 3. **Few dependencies.** The core uses only the Python standard library (provider adapters are plain HTTPS
-   calls); the web backend adds FastAPI and Uvicorn, the frontend React and Vite. Less to install on demo day,
+   calls), except GitHub Copilot, which has no public HTTP API and goes through its official SDK; the web backend adds FastAPI and Uvicorn, the frontend React and Vite. Less to install on demo day,
    and a tool that judges other projects' Green IT stays consistent with itself.
 4. **Reliability whatever the provider.** Structured output (JSON schema), guards on findings (file and line
    are checked), degraded mode without the LLM.

@@ -5,7 +5,8 @@ The audit must be available from the command line and through a web API: upload 
 progress live, download the report.
 
 ## Decision
-- **Python 3.10+**, with the core (`auditor/`) using **only the standard library** (`urllib`, `zipfile`,
+- **Python 3.11+** (the minimum of the Copilot SDK), with the core (`auditor/`) using **only the standard library**
+  apart from that SDK (`urllib`, `zipfile`,
   `subprocess`, `dataclasses`, `json`…).
 - **FastAPI + Uvicorn** for the API (`server.py`), the only Python dependencies.
 - Progress streamed with **Server-Sent Events** (`GET /api/audits/{id}/events`).
