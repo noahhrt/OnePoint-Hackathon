@@ -9,8 +9,12 @@ progress live, download the report.
   `subprocess`, `dataclasses`, `json`…).
 - **FastAPI + Uvicorn** for the API (`server.py`), the only Python dependencies.
 - Progress streamed with **Server-Sent Events** (`GET /api/audits/{id}/events`).
-- Each audit runs in a **thread**. The provider, model and API key arrive with the audit request and live
-  only in that audit's job object.
+- Each audit runs in a **thread**. The provider and model arrive in the query string, the API key in the
+  `X-Api-Key` header; the key lives only in the client object handed to that audit's thread.
+- `POST /api/models` lists the models a key can use, which lets the UI validate the key before an audit. For
+  `ollama`, it lists the locally installed models, without a key.
+- A lock (`local_lock`) lets only one audit use the local model at a time; others wait their turn. Hosted
+  audits never wait.
 - The server also serves the built UI (`frontend/dist`): a single command in production.
 - Two entry points on the same core: CLI (`python3 -m auditor`) and API.
 

@@ -1,14 +1,15 @@
-"""The ReAct loop, taken from SensAI (A1) and made generic for the audit agents.
+"""The ReAct loop used by the audit agents, independent of the LLM provider.
 
     1. The model gets its mission and the tool list, and replies with one JSON step:
-       {"thought", "action", "input"}. Ollama's structured output (a JSON schema whose
+       {"thought", "action", "input"}. The provider's structured output (a JSON schema whose
        "action" is an enum of the tool names + "answer") makes the step parseable and the
-       tool name valid, even with a small model.
+       tool name valid, with Claude, ChatGPT and Gemini alike.
     2. Our code runs the tool and sends its result back as "Observation: ...".
     3. Repeat until action == "answer", or the step budget is spent.
 
 Steps are sent as alternating assistant/user messages rather than one growing prompt:
-each step only appends to the previous request, so Ollama can reuse its prompt cache.
+each step only appends to the previous request, so the provider's prompt cache applies
+to the repeated prefix (lower cost and latency).
 """
 from __future__ import annotations
 
@@ -53,7 +54,7 @@ class Step:
 
 
 def step_format(tools: list[Tool]) -> dict[str, Any]:
-    """JSON schema each step must follow (passed to Ollama as `format`)."""
+    """JSON schema each step must follow (the provider's structured output)."""
     return {
         "type": "object",
         "properties": {
@@ -62,6 +63,7 @@ def step_format(tools: list[Tool]) -> dict[str, Any]:
             "input": {"type": "string"},
         },
         "required": ["thought", "action", "input"],
+        "additionalProperties": False,
     }
 
 
@@ -79,7 +81,7 @@ def _parse(reply: str) -> dict[str, str] | None:
     out = {}
     for key in ("thought", "action", "input"):
         value = data.get(key, "")
-        # small models sometimes send the input as an object: keep it as JSON text
+        # models sometimes send the input as an object: keep it as JSON text
         out[key] = (json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)).strip()
     return out
 
@@ -89,16 +91,11 @@ def _truncate(text: str, limit: int) -> str:
 
 
 class ReactLoop:
-    def __init__(self, client, model: str, tools: list[Tool], *, max_steps: int = 15,
-                 max_observation_chars: int = 3500, options: dict[str, Any] | None = None,
-                 keep_alive: str | None = None):
-        self.client = client
-        self.model = model
+    def __init__(self, client, tools: list[Tool], *, max_steps: int = 15, max_observation_chars: int = 3500):
+        self.client = client  # an auditor.llm.LLMClient (any provider)
         self.tools = {t.name: t for t in tools}
         self.max_steps = max_steps
         self.max_observation_chars = max_observation_chars
-        self.options = options
-        self.keep_alive = keep_alive
         self.steps: list[Step] = []
         self.answered = False  # False after run(): the step budget ran out, or the model got stuck
         self.stuck = False     # True if the loop ended because the model repeated the same call
@@ -107,8 +104,7 @@ class ReactLoop:
         """Ask for one step. A reply that isn't a valid step gets one retry."""
         reply = ""
         for attempt in range(2):
-            reply = self.client.chat(self.model, messages, format=fmt, options=self.options,
-                                     keep_alive=self.keep_alive)
+            reply = self.client.chat(messages, schema=fmt)
             step = _parse(reply)
             if step is not None:
                 messages.append({"role": "assistant", "content": json.dumps(step, ensure_ascii=False)})
@@ -142,7 +138,7 @@ class ReactLoop:
     def run(self, system: str, task: str) -> Iterator[Step]:
         """Yield each step as it completes.
 
-        Raises ReactError for unreadable steps, OllamaError if the model can't be reached.
+        Raises ReactError for unreadable steps, LLMError if the provider fails.
         self.steps keeps everything yielded, even if the loop is interrupted.
         """
         tools = list(self.tools.values())

@@ -1,11 +1,18 @@
 """Web API for the audit agent.
 
     POST /api/audits              body: a .zip (Content-Type: application/zip) or JSON {"git_url": "..."}
-                                  query: ?model=...&llm=true|false  → {"id": ...}
+                                  query: ?provider=...&model=...&llm=true|false
+                                  header: X-Api-Key: <the user's key>  → {"id": ...}
     GET  /api/audits/{id}/events  Server-Sent Events: every phase, agent step, finding, then the report
     GET  /api/audits/{id}         status + report once finished
     GET  /api/audits/{id}/report.md | report.json   downloads
-    GET  /api/models              installed Ollama models
+    GET  /api/providers           providers and their default models
+    POST /api/models              body {"provider": "..."}, header X-Api-Key → models the key can use
+                                  (provider "ollama": local models, no key)
+
+The API key travels in a header, never in the URL (access logs record URLs). It is held by
+the audit's client object while the audit runs, and never stored, logged or sent back.
+Outside localhost, serve this over HTTPS.
 
 Run:  uvicorn server:app --port 8000    (the built UI in frontend/dist is served at /)
 """
@@ -27,7 +34,8 @@ from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 
 from auditor.agents import Auditor, Event
 from auditor.config import load_config
-from auditor.ollama_client import OllamaClient, OllamaError
+from auditor.llm import (DEFAULT_MODELS, PROVIDERS, AuthError, LLMClient, LLMError, make_client, needs_key,
+                         providers_info)
 from auditor.repo import Repo, RepoError, clone, extract_zip
 from auditor.report import to_markdown
 
@@ -36,11 +44,10 @@ MAX_JOBS = 50
 
 app = FastAPI(title="Auditor")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET", "POST"],
-                   allow_headers=["Content-Type"])
+                   allow_headers=["Content-Type", "X-Api-Key"])
 
 config = load_config()
-client = OllamaClient(config.host, config.timeout)
-llm_lock = threading.Lock()  # one audit at a time talks to the model; the others wait their turn
+local_lock = threading.Lock()  # a local model serves one audit at a time; hosted providers don't need this
 
 
 @dataclass
@@ -63,7 +70,7 @@ class Job:
 jobs: dict[str, Job] = {}
 
 
-def _run(job: Job, source: dict, workdir: Path, model: str | None, llm: bool):
+def _run(job: Job, source: dict, workdir: Path, cfg, client: LLMClient | None):
     try:
         job.push({"type": "phase", "phase": "fetch", "message": "Récupération du dépôt"})
         if "zip" in source:
@@ -71,11 +78,10 @@ def _run(job: Job, source: dict, workdir: Path, model: str | None, llm: bool):
         else:
             root = clone(source["git_url"], workdir / "repo")
         repo = Repo.load(root)
-        cfg = load_config(model=model)
-        cfg.llm = llm
-        if llm and not llm_lock.acquire(blocking=False):
-            job.push({"type": "phase", "phase": "queued", "message": "En attente : un autre audit utilise le modèle"})
-            llm_lock.acquire()
+        local = client is not None and client.provider == "ollama"
+        if local and not local_lock.acquire(blocking=False):
+            job.push({"type": "phase", "phase": "queued", "message": "En attente : un autre audit utilise le modèle local"})
+            local_lock.acquire()
         job.status = "running"
         try:
             for event in Auditor(repo, cfg, client, name=job.name).run():
@@ -83,8 +89,8 @@ def _run(job: Job, source: dict, workdir: Path, model: str | None, llm: bool):
                     job.report = event.data["report"]
                 job.push(event.to_dict())
         finally:
-            if llm:
-                llm_lock.release()
+            if local:
+                local_lock.release()
         job.status = "done"
     except RepoError as e:
         job.status, job.error = "error", str(e)
@@ -95,6 +101,7 @@ def _run(job: Job, source: dict, workdir: Path, model: str | None, llm: bool):
             job.push({"type": "error", "message": job.error})
         job.push({"type": "end", "status": job.status})
         shutil.rmtree(workdir, ignore_errors=True)  # the uploaded code is not kept
+        client = None  # the key goes away with the audit
 
 
 def _prune():
@@ -104,8 +111,23 @@ def _prune():
                 jobs.pop(old.id, None)
 
 
+def _client(request: Request, provider: str, model: str | None = None) -> LLMClient:
+    """A client for this request only, from the X-Api-Key header (no key for the local model)."""
+    if provider not in PROVIDERS:
+        raise HTTPException(400, f"Fournisseur inconnu : {provider}")
+    key = request.headers.get("x-api-key", "").strip()
+    if needs_key(provider) and not key:
+        raise HTTPException(400, "Clé API manquante")
+    return make_client(provider, key, model, **config.client_options())
+
+
 @app.post("/api/audits")
-async def create_audit(request: Request, model: str | None = None, llm: bool = True, name: str | None = None):
+async def create_audit(request: Request, provider: str | None = None, model: str | None = None,
+                       llm: bool = True, name: str | None = None):
+    provider = provider or config.provider
+    client = _client(request, provider, model) if llm else None
+    cfg = load_config(provider=provider, model=model)
+    cfg.llm = llm
     workdir = Path(tempfile.mkdtemp(prefix="auditor-"))
     ctype = request.headers.get("content-type", "")
     try:
@@ -135,7 +157,7 @@ async def create_audit(request: Request, model: str | None = None, llm: bool = T
     _prune()
     job = Job(uuid.uuid4().hex[:12], name[:100])
     jobs[job.id] = job
-    threading.Thread(target=_run, args=(job, source, workdir, model, llm), daemon=True).start()
+    threading.Thread(target=_run, args=(job, source, workdir, cfg, client), daemon=True).start()
     return {"id": job.id, "name": job.name}
 
 
@@ -198,12 +220,27 @@ def report_json(job_id: str):
                              headers={"Content-Disposition": f'attachment; filename="audit-{job.id}.json"'})
 
 
-@app.get("/api/models")
-def models():
+@app.get("/api/providers")
+def providers():
+    return {"providers": providers_info(), "default": config.provider}
+
+
+@app.post("/api/models")
+async def models(request: Request):
+    """Models the user's key can use; also how the UI checks the key before an audit."""
     try:
-        return {"models": client.list_models(), "default": config.model, "available": True}
-    except OllamaError as e:
-        return {"models": [], "default": config.model, "available": False, "error": str(e)}
+        body = await request.json()
+    except ValueError:
+        body = {}
+    provider = str(body.get("provider") or config.provider)
+    client = _client(request, provider)
+    try:
+        found = await asyncio.to_thread(client.list_models)
+    except AuthError as e:
+        raise HTTPException(401, str(e))
+    except LLMError as e:
+        raise HTTPException(502, str(e))
+    return {"models": found, "default": DEFAULT_MODELS[provider]}
 
 
 DIST = Path(__file__).parent / "frontend" / "dist"

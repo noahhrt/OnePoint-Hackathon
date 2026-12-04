@@ -9,8 +9,9 @@
     3. Report    remaining candidates + agent findings, sorted, with an executive summary.
 
 The scanners make the report reliable (exact lines, no hallucinated files); the agents
-make it intelligent (context, false positives, issues no regex sees). If the model is
-unreachable, the audit still finishes with scanner findings only, and says so.
+make it intelligent (context, false positives, issues no regex sees). If the provider is
+unreachable or the key is refused, the audit still finishes with scanner findings only, and
+says so.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from typing import Any, Iterator
 
 from auditor.config import Config
 from auditor.findings import AXES, Finding, FindingStore
-from auditor.ollama_client import OllamaClient, OllamaError
+from auditor.llm import LLMClient, LLMError
 from auditor.react import ReactError, ReactLoop, Tool
 from auditor.repo import Repo, RepoError, clean_path, human_size
 from auditor.repo_tools import repo_tools
@@ -192,10 +193,12 @@ class AxisAgent:
 
 
 class Auditor:
-    def __init__(self, repo: Repo, config: Config, client: OllamaClient | None = None, name: str = "dépôt"):
+    def __init__(self, repo: Repo, config: Config, client: LLMClient | None = None, name: str = "dépôt"):
+        """client: built by the caller with the user's key (auditor.llm.make_client). Without one,
+        the audit runs with the scanners only."""
         self.repo = repo
         self.config = config
-        self.client = client or OllamaClient(config.host, config.timeout)
+        self.client = client
         self.name = name
         self.store = FindingStore()
         self.warnings: list[str] = []
@@ -219,14 +222,15 @@ class Auditor:
         yield Event("phase", {"phase": "explore", "message": f"Exploration : {overview['files']} fichiers"})
         yield Event("overview", {"overview": overview})
         if self.llm_ok:
-            try:
-                if not self.client.has_model(self.config.model):
-                    self.warnings.append(f"Le modèle {self.config.model} n'est pas installé (ollama pull {self.config.model}) : "
-                                         "audit réalisé par les scanners seuls.")
-                    self.llm_ok = False
-            except OllamaError as e:
-                self.warnings.append(f"Modèle injoignable ({e}) : audit réalisé par les scanners seuls.")
+            if self.client is None:
+                self.warnings.append("Aucune clé API fournie : audit réalisé par les scanners seuls.")
                 self.llm_ok = False
+            else:
+                try:
+                    self.client.check()  # key, provider and model, before any agent starts
+                except LLMError as e:
+                    self.warnings.append(f"{str(e).rstrip('. ')}. Audit réalisé par les scanners seuls.")
+                    self.llm_ok = False
             if not self.llm_ok:
                 yield Event("warning", {"message": self.warnings[-1]})
 
@@ -250,16 +254,18 @@ class Auditor:
         findings = self.store.finalize()
         summary = self._summary(findings) if self.llm_ok else None
         report = build_report(self.name, overview, findings, summary or fallback_summary(findings),
-                              self.notes, self.warnings, self.config.model if self.config.llm else None,
+                              self.notes, self.warnings, self._model_label(),
                               [c for c in self.store.candidates.values() if c.dismissed],
                               time.time() - started, llm_used=self.llm_ok)
         yield Event("report", {"report": report})
 
+    def _model_label(self) -> str | None:
+        return f"{self.client.label} · {self.client.model}" if self.client is not None else None
+
     def _run_agent(self, axis: str, context: str, cands) -> Iterator[Event]:
         agent = AxisAgent(axis, self.repo, self.store, self._emit)
-        loop = ReactLoop(self.client, self.config.model, agent.tools(), max_steps=self.config.max_steps,
-                         max_observation_chars=self.config.max_observation_chars,
-                         options=self.config.options, keep_alive=self.config.keep_alive)
+        loop = ReactLoop(self.client, agent.tools(), max_steps=self.config.max_steps,
+                         max_observation_chars=self.config.max_observation_chars)
         task = (f"You have {self.config.max_steps} steps.\n\n"
                 f"{context}\n\nScanner candidates for your axis ({len(cands)}):\n{_compact_candidates(cands)}\n\n"
                 "Begin the audit.")
@@ -276,12 +282,12 @@ class Auditor:
                 self.notes[axis] = "Agent arrêté : il répétait la même action en boucle."
             else:
                 self.notes[axis] = "Budget d'étapes atteint avant la fin de l'exploration."
-        except (ReactError, OllamaError) as e:
+        except (ReactError, LLMError) as e:
             yield from self._drain()
             self.warnings.append(f"Agent {AXES[axis]} interrompu : {e}")
             yield Event("warning", {"message": self.warnings[-1]})
-            if isinstance(e, OllamaError):
-                self.llm_ok = False  # don't wait for the timeout on every axis
+            if isinstance(e, LLMError):
+                self.llm_ok = False  # same key and provider for every axis: don't fail three times
         yield Event("agent_done", {"axis": axis, "reported": agent.reported, "dismissed": agent.dismissed,
                                    "steps": len(loop.steps), "summary": self.notes.get(axis, "")})
 
@@ -294,9 +300,8 @@ class Auditor:
                   "\n\nÉcris en français une synthèse exécutive de 4 à 6 phrases pour l'équipe : état général, "
                   "les risques les plus urgents, et les trois actions prioritaires. Pas de titre, pas de liste.")
         try:
-            text = self.client.chat(self.config.model, [{"role": "user", "content": prompt}],
-                                    options=self.config.options, keep_alive=self.config.keep_alive)
+            text = self.client.chat([{"role": "user", "content": prompt}])
             return text.strip() or None
-        except OllamaError as e:
+        except LLMError as e:
             self.warnings.append(f"Synthèse non générée : {e}")
             return None

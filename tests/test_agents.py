@@ -7,7 +7,7 @@ from auditor.agents import Auditor
 from auditor.axes import AXES
 from auditor.config import Config
 from auditor.findings import Finding
-from auditor.ollama_client import OllamaUnavailable
+from auditor.llm import AuthError, LLMUnavailable
 from auditor.repo import Repo
 from auditor.report import to_markdown
 from tests.fakes import ScriptedClient, step
@@ -60,10 +60,24 @@ class AgentWorkflowTest(unittest.TestCase):
         self.assertEqual(set(report["axes"]), set(AXES))
 
     def test_scanners_only_when_model_unreachable(self):
-        events, report = run(ScriptedClient(error=OllamaUnavailable("down")))
+        events, report = run(ScriptedClient(error=LLMUnavailable("down")))
         self.assertFalse(report["llm_used"])
         self.assertTrue(report["warnings"])
         self.assertEqual(len(report["findings"]), 2)  # scanner candidates still reported
+
+    def test_scanners_only_when_key_refused(self):
+        events, report = run(ScriptedClient(error=AuthError("Clé API refusée")))
+        self.assertFalse(report["llm_used"])
+        self.assertIn("Clé API refusée", report["warnings"][0])
+
+    def test_scanners_only_without_client(self):
+        events, report = run(None)
+        self.assertFalse(report["llm_used"])
+        self.assertIn("Aucune clé API", report["warnings"][0])
+
+    def test_report_names_provider_and_model(self):
+        _, report = run(ScriptedClient(), axes=["security"])
+        self.assertEqual(report["model"], "Fake · fake-model")
 
     def test_unreadable_steps_do_not_kill_the_audit(self):
         events, report = run(ScriptedClient(steps=["not json", "still not json"]), axes=["security"])

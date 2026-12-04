@@ -1,4 +1,4 @@
-# Core agent: Python 3.10+ standard library only (+ Ollama running locally).
+# Core agent: Python 3.10+ standard library only (providers are called over HTTPS with urllib).
 # Web API:
 fastapi>=0.110
 uvicorn>=0.29

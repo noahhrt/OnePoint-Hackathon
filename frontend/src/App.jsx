@@ -17,12 +17,12 @@ const App = () => {
   useEffect(() => () => stopRef.current?.(), [])
   useEffect(() => { mainRef.current?.focus() }, [screen])  // move focus to the new screen
 
-  const start = async ({ file, gitUrl, model, llm }) => {
+  const start = async ({ file, gitUrl, ...options }) => {  // options: llm, provider, model, apiKey
     setError(null)
     try {
       const created = file
-        ? await startZipAudit(file, { model, llm })
-        : await startGitAudit(gitUrl, { model, llm })
+        ? await startZipAudit(file, options)
+        : await startGitAudit(gitUrl, options)
       setJob(created)
       setEvents([])
       setReport(null)
@@ -75,7 +75,8 @@ const App = () => {
       </main>
 
       <footer className="footer">
-        Le code analysé n’est jamais exécuté et est supprimé du serveur à la fin de l’audit.
+        Le code analysé n’est jamais exécuté et est supprimé du serveur à la fin de l’audit. Avec un modèle en
+        ligne, il est envoyé au fournisseur choisi ; avec le modèle local, il ne quitte pas la machine.
       </footer>
     </>
   )

@@ -6,7 +6,8 @@ and severity.
 
 ## Decision
 - **React 19** with **Vite**; no UI or state-management library, hand-written CSS (`index.css`).
-- Three components: `UploadPanel` (zip or Git URL, provider choice, API key field, model choice), `LiveRun` (SSE stream of agent steps),
+- Three components: `UploadPanel` (zip or Git URL; a "Modèle en ligne" checkbox: ticked → provider choice, API
+  key field and model choice; unticked → local model choice and Ollama status), `LiveRun` (SSE stream of agent steps),
   `Report` (report, filters, downloads).
 - In development, Vite proxies `/api` to port 8000 (no CORS); in production, `npm run build` and FastAPI
   serves `dist/`.

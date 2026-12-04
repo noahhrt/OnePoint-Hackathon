@@ -7,7 +7,7 @@ ADR format (context, decision, rationale, alternatives considered, consequences)
 
 | Layer | Choice | Record |
 |---|---|---|
-| Language model | Hosted provider chosen by the user (Claude, ChatGPT or Gemini), with the user's own API key | [01](01-llm-providers-user-key.md) |
+| Language model | Hosted provider chosen by the user (Claude, ChatGPT or Gemini) with their own API key, or a local model through Ollama | [01](01-llm-providers-user-key.md) |
 | Agents | Custom ReAct loop, no LLM framework | [02](02-react-agents-no-framework.md) |
 | Backend | Python 3.10+ (standard library) + FastAPI / Uvicorn, SSE | [03](03-backend-python-fastapi.md) |
 | Frontend | React 19 + Vite, no UI library | [04](04-frontend-react-vite.md) |
@@ -26,13 +26,15 @@ server.py (FastAPI) ── audit thread ──► auditor/agents.py
                                            ├─ axes/*.scan()  deterministic rules (optional)
                                            ├─ react/loop.py  one ReAct agent per axis
                                            │     └─ llm/     one adapter per provider ──HTTPS──► Anthropic / OpenAI / Google API
+                                           │                                          └─HTTP───► Ollama (localhost:11434)
                                            └─ report.py      Markdown + JSON report
 ```
 
 ## Guiding principles
 
-1. **The user stays in control of the model and the cost.** They pick the provider they already use and
-   trust, and pay for it with their own key. The project needs no account, no shared key and no budget.
+1. **The user stays in control of the model, the cost and their data.** They pick the provider they already
+   use and trust and pay for it with their own key, or run a local model when the code must not leave the
+   machine. The project needs no account, no shared key and no budget.
 2. **The API key is a secret, handled as one.** It is kept in memory for the duration of the audit only:
    never written to disk, logged, put in a report or sent anywhere other than the chosen provider.
 3. **Few dependencies.** The core uses only the Python standard library (provider adapters are plain HTTPS

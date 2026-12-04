@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Évalue l'audit complet (scanners + agents) de samples/demo-shop contre tests/expected_demo_shop.json.
 
-    python3 scripts/eval_demo.py                                  # 1 exécution, modèle de auditor.json
+    python3 scripts/eval_demo.py                                  # 1 exécution, fournisseur et modèle de auditor.json
     python3 scripts/eval_demo.py --runs 3                         # moyenne et écart sur 3 exécutions
-    python3 scripts/eval_demo.py --model qwen2.5:7b --model qwen3.5:4b --runs 2
+    python3 scripts/eval_demo.py --provider ollama --model qwen2.5:7b --model qwen3.5:4b --runs 2
+    python3 scripts/eval_demo.py --provider anthropic --model claude-sonnet-5-5   # clé : ANTHROPIC_API_KEY
     python3 scripts/eval_demo.py --max-steps 35 --num-ctx 32768 --label steps35
     python3 scripts/eval_demo.py --from eval_runs/*.json          # ré-analyse des exécutions sauvegardées
 
@@ -27,7 +28,7 @@ sys.path.insert(0, str(ROOT))
 from auditor.agents import Auditor  # noqa: E402
 from auditor.config import Config, load_config  # noqa: E402
 from auditor.findings import AXES  # noqa: E402
-from auditor.ollama_client import OllamaClient, OllamaError  # noqa: E402
+from auditor.llm import ENV_VARS, AuthError, LLMClient, LLMError, key_from_env, make_client  # noqa: E402
 from auditor.repo import Repo, RepoError  # noqa: E402
 from auditor.report import to_markdown  # noqa: E402
 
@@ -47,9 +48,9 @@ red, green, yellow, bold, dim = (lambda t, c=c: _c(c, t) for c in ("31", "32", "
 # Running an audit
 # =============================================================================================
 
-def run_audit(config: Config, verbose: bool = True) -> dict:
+def run_audit(config: Config, verbose: bool = True, client: LLMClient | None = None) -> dict:
     """One full audit of the demo. Returns everything the evaluation needs (JSON-serialisable)."""
-    auditor = Auditor(Repo.load(DEMO), config, name="demo-shop")
+    auditor = Auditor(Repo.load(DEMO), config, client, name="demo-shop")
     started = time.time()
     durations: dict[str, float] = {}
     candidates: dict[str, dict] = {}
@@ -80,7 +81,8 @@ def run_audit(config: Config, verbose: bool = True) -> dict:
         durations[current] = round(durations.get(current, 0) + time.time() - since, 1)
     return {
         "date": datetime.now().isoformat(timespec="seconds"),
-        "model": config.model, "max_steps": config.max_steps, "num_ctx": config.options.get("num_ctx"),
+        "model": client.model if client else config.resolved_model, "provider": config.provider,
+        "max_steps": config.max_steps, "num_ctx": config.num_ctx if config.provider == "ollama" else None,
         "duration_s": round(time.time() - started, 1), "durations": durations,
         "agents": agents, "candidates": candidates, "report": report, "markdown": to_markdown(report),
     }
@@ -383,10 +385,11 @@ def show_aggregate(group: str, evs: list[tuple[dict, dict]], spec: dict) -> None
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--model", action="append", help="modèle Ollama (répétable pour comparer)")
+    p.add_argument("--provider", help="anthropic, openai, gemini ou ollama (défaut : auditor.json)")
+    p.add_argument("--model", action="append", help="modèle du fournisseur (répétable pour comparer)")
     p.add_argument("--runs", type=int, default=1, help="nombre d'exécutions par modèle")
     p.add_argument("--max-steps", type=int, help="étapes par agent (défaut : auditor.json)")
-    p.add_argument("--num-ctx", type=int, help="contexte Ollama (défaut : auditor.json)")
+    p.add_argument("--num-ctx", type=int, help="contexte du modèle local Ollama (défaut : auditor.json)")
     p.add_argument("--axes", help="axes à évaluer, ex. security,accessibility")
     p.add_argument("--label", default="", help="étiquette de la variante (ex. mission-v2), reprise dans le nom des fichiers")
     p.add_argument("--from", dest="from_files", nargs="+", type=Path, help="évaluer des exécutions déjà sauvegardées")
@@ -406,24 +409,26 @@ def main(argv: list[str] | None = None) -> int:
             key = f"{run['model']} · max_steps {run['max_steps']}" + (f" · {saved.get('label')}" if saved.get("label") else "")
             groups.setdefault(key, []).append((ev, run))
     else:
-        base = load_config(ROOT / "auditor.json")
+        base = load_config(ROOT / "auditor.json", provider=args.provider)
         RUNS_DIR.mkdir(exist_ok=True)
-        for model in args.model or [base.model]:
-            config = load_config(ROOT / "auditor.json", model=model, max_steps=args.max_steps,
+        for model in args.model or [base.resolved_model]:
+            config = load_config(ROOT / "auditor.json", provider=args.provider, model=model,
+                                 max_steps=args.max_steps, num_ctx=args.num_ctx,
                                  axes=args.axes.split(",") if args.axes else None)
-            if args.num_ctx:
-                config.options = {**config.options, "num_ctx": args.num_ctx}
             try:
-                if not OllamaClient(config.host, config.timeout).has_model(model):
-                    print(red(f"Modèle {model} absent : ollama pull {model}"), file=sys.stderr)
-                    return 1
-            except OllamaError as e:
-                print(red(f"Ollama injoignable ({e}) : l'évaluation a besoin des agents."), file=sys.stderr)
+                client = make_client(config.provider, key_from_env(config.provider), model, **config.client_options())
+                client.check()
+            except AuthError as e:
+                env = ENV_VARS.get(config.provider)
+                print(red(f"{e} Définissez {env}." if env else str(e)), file=sys.stderr)
+                return 1
+            except LLMError as e:
+                print(red(f"{e} L'évaluation a besoin des agents."), file=sys.stderr)
                 return 1
             key = f"{model} · max_steps {config.max_steps}" + (f" · {args.label}" if args.label else "")
             for i in range(1, args.runs + 1):
                 print(bold(f"\n▶ {key} — exécution {i}/{args.runs}"), file=sys.stderr, flush=True)
-                run = run_audit(config, verbose=not args.quiet)
+                run = run_audit(config, verbose=not args.quiet, client=client)
                 if not run["report"]["llm_used"]:
                     print(red("Les agents n'ont pas tourné : " + "; ".join(run["report"]["warnings"])), file=sys.stderr)
                     return 1

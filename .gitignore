@@ -9,4 +9,13 @@ frontend/dist/
 .DS_Store
 
 Claude_outputs
+.save
+
+# test and CI outputs
+.coverage
+coverage.xml
+htmlcov/
+test-results/
+code-coverage-results.md
+frontend/build-results.md
 eval_runs/

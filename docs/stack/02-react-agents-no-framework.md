@@ -12,7 +12,8 @@ the same way with Claude, ChatGPT and Gemini.
   plus `answer`.
 - Steps are sent as alternating assistant/user messages, not as one ever-growing prompt.
 - Tools: `list_files`, `read_file`, `search_code` (exploration), `report_finding`, `dismiss_candidate`.
-- One agent per axis, orchestrated by `agents.py`; a budget of `max_steps` (15) steps per agent, observations
+- One agent per axis, orchestrated by `agents.py`; a budget of `max_steps` (25) steps per agent, reminded to the agent in its task, and an
+  agent that repeats the same call three times in a row is stopped, observations
   truncated to 3,500 characters.
 - Axes as **plug-ins** (`auditor/axes/*.py`): `LABEL`, `MISSION`, `scan()`.
 

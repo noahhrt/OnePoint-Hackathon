@@ -6,8 +6,13 @@ Un workflow agentique qui génère le **rapport d'audit d'un dépôt de code** s
 fichier et la ligne, puis rédigent un rapport classé par axe, avec une sévérité (critique, majeure,
 mineure) et une piste de correction pour chaque problème.
 
-Construit sur la base de SensAI : client HTTP Ollama et boucle ReAct maison, sans framework LLM.
-Tout tourne en local : le code audité ne quitte pas la machine.
+Deux modes, au choix de l'utilisateur :
+- **Modèle en ligne** : **Claude**, **ChatGPT** ou **Gemini**, avec **sa propre clé API**. Meilleure analyse ; le code
+  du dépôt est envoyé au fournisseur choisi et l'usage est facturé sur le compte de l'utilisateur.
+- **Modèle local** (case « Modèle en ligne » décochée) : via [Ollama](https://ollama.com), sans clé ; le code ne
+  quitte pas la machine.
+
+Boucle ReAct maison, sans framework LLM ; un adaptateur par fournisseur derrière une interface commune.
 
 ## Fonctionnement
 
@@ -24,8 +29,10 @@ dépôt (.zip ou URL Git)
 
 - **Garde-fous** : un agent ne peut signaler qu'un fichier et une ligne qui existent vraiment, et il ne peut
   pas lire en dehors du dépôt.
-- **Mode dégradé** : si Ollama est injoignable, l'audit se termine avec les seuls résultats des `scan()`, et le
-  rapport le signale.
+- **Mode dégradé** : si le fournisseur est injoignable, la clé refusée ou le quota épuisé, l'audit se termine avec
+  les seuls résultats des `scan()`, et le rapport le signale.
+- **Clé API** : envoyée dans un en-tête (jamais dans une URL), gardée en mémoire le temps de l'audit, jamais
+  enregistrée, journalisée ni renvoyée ; elle est masquée dans tous les messages d'erreur.
 
 ### Axes : à implémenter
 
@@ -48,10 +55,10 @@ complet avec le modèle.
 
 ## Installation
 
-Python 3.10+, Node 20+ et [Ollama](https://ollama.com).
+Python 3.10+, Node 20+, et une clé API Anthropic, OpenAI ou Google (Gemini) pour le mode en ligne.
+Pour le mode local, installer [Ollama](https://ollama.com) puis `ollama pull qwen2.5:7b` (laisser Ollama tourner).
 
 ```bash
-ollama pull qwen2.5:7b
 pip install -r requirements.txt          # fastapi + uvicorn (le cœur n'utilise que la bibliothèque standard)
 cd frontend && npm install && npm run build && cd ..
 ```
@@ -64,17 +71,26 @@ cd frontend && npm install && npm run build && cd ..
 uvicorn server:app --port 8000           # puis http://localhost:8000
 ```
 
+Case « Modèle en ligne » cochée : choisir le fournisseur, coller sa clé (« Vérifier » charge les modèles
+disponibles), puis lancer l'audit. Décochée : choisir un modèle local installé dans Ollama.
+Hors de `localhost`, servir l'application en HTTPS : la clé transite du navigateur au serveur.
+
 En développement de l'interface : `uvicorn server:app --reload --port 8000` et `cd frontend && npm run dev`
 (http://localhost:5173, `/api` est relayé vers le port 8000).
 
-**Ligne de commande** :
+**Ligne de commande** : la clé est lue dans une variable d'environnement, jamais en argument.
 
 ```bash
-python3 -m auditor samples/demo-shop                         # dossier
+export ANTHROPIC_API_KEY=...                                 # ou OPENAI_API_KEY, GEMINI_API_KEY
+python3 -m auditor samples/demo-shop                         # dossier, Claude par défaut
 python3 -m auditor projet.zip -o rapport.md --json rapport.json
-python3 -m auditor https://github.com/org/projet --model llama3.1:8b
+python3 -m auditor https://github.com/org/projet --provider openai --model gpt-5.4
+python3 -m auditor samples/demo-shop --provider ollama               # modèle local, sans clé
 python3 -m auditor samples/demo-shop --no-llm                # sans agent : résultats des scan() seuls
 ```
+
+Modèles par défaut : `claude-sonnet-5-5`, `gpt-5.4-mini`, `gemini-3.5-flash`, `qwen2.5:7b` en local (modifiables dans
+`auditor/llm/__init__.py`).
 
 `samples/demo-shop` est un petit site volontairement truffé de problèmes sur les trois axes, pour la démo.
 
@@ -82,11 +98,12 @@ python3 -m auditor samples/demo-shop --no-llm                # sans agent : rés
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| POST | `/api/audits?model=…&llm=true` | corps : un `.zip` (`Content-Type: application/zip`) ou `{"git_url": "https://…"}` |
+| POST | `/api/audits?provider=…&model=…&llm=true` | en-tête `X-Api-Key` ; corps : un `.zip` (`Content-Type: application/zip`) ou `{"git_url": "https://…"}` |
 | GET | `/api/audits/{id}/events` | flux SSE : phases, étapes des agents, ajouts, puis le rapport |
 | GET | `/api/audits/{id}` | statut et rapport |
 | GET | `/api/audits/{id}/report.md` · `report.json` | téléchargements |
-| GET | `/api/models` | modèles Ollama installés |
+| GET | `/api/providers` | fournisseurs et modèles par défaut |
+| POST | `/api/models` | en-tête `X-Api-Key`, corps `{"provider": "…"}` : modèles accessibles avec la clé (vérifie la clé) ; `"ollama"` : modèles locaux, sans clé |
 
 Le dépôt envoyé n'est jamais exécuté ni installé : l'archive est extraite avec des protections (chemins
 `..`/absolus refusés, liens symboliques ignorés, taille et nombre de fichiers plafonnés), le clonage est
@@ -94,20 +111,22 @@ superficiel et sans hooks, et tout est supprimé à la fin de l'audit.
 
 ## Configuration
 
-Copier `auditor.example.json` en `auditor.json`. Clés : `model`, `host`, `timeout`, `keep_alive`,
-`options` (passées à Ollama), `max_steps` (étapes par agent, 25 par défaut ; le nombre est rappelé à
-l'agent au début de sa tâche), `max_observation_chars`, `axes`, `llm`.
+Copier `auditor.example.json` en `auditor.json`. Clés : `provider` (`anthropic`, `openai`, `gemini`, `ollama`), `model`,
+`ollama_host` (défaut `http://localhost:11434`), `num_ctx` (contexte du modèle local),
+`timeout`, `temperature` (absente : valeur par défaut du fournisseur), `max_tokens`, `max_steps` (étapes par agent,
+25 par défaut ; le nombre est rappelé à l'agent au début de sa tâche), `max_observation_chars`, `axes`, `llm`.
+**La clé API n'y est jamais acceptée.**
 
-`options.num_ctx` vaut 32768 par défaut : avec 25 étapes, les observations (extraits de fichiers, résultats de
-recherche) débordent un contexte de 16384 jetons. Si vous augmentez `max_steps`, augmentez `num_ctx` d'autant ;
-si la machine manque de mémoire, baissez les deux ensemble.
+Modèle local : `num_ctx` vaut 32768 par défaut, car avec 25 étapes les observations (extraits de fichiers, résultats de
+recherche) débordent un contexte de 16384 jetons. Si vous augmentez `max_steps`, augmentez `num_ctx` d'autant ; si la
+machine manque de mémoire, baissez les deux ensemble. Les modèles en ligne ont des contextes bien plus grands.
 
 ## Structure
 
 ```
 auditor/
-  ollama_client.py   client HTTP Ollama (repris de SensAI)
-  react/             boucle ReAct (reprise de SensAI, rendue générique)
+  llm/               un adaptateur par fournisseur (anthropic.py, openai.py, gemini.py, ollama.py) derrière base.py
+  react/             boucle ReAct, indépendante du fournisseur
   repo.py            récupération sûre du dépôt (zip, git), parcours, vue d'ensemble
   repo_tools.py      outils d'exploration des agents : list_files, read_file, search_code
   axes/              un module par axe : LABEL, MISSION, scan()  ← à implémenter
@@ -117,5 +136,17 @@ auditor/
   cli.py             ligne de commande
 server.py            API FastAPI (upload, SSE, téléchargements, sert l'interface)
 frontend/            interface React (Vite)
-tests/               tests sans Ollama (client simulé) : python3 -m unittest discover -s tests -t .
+tests/               tests sans clé ni réseau (client et réponses simulés) : python3 -m unittest discover -s tests -t .
+.github/workflows/   CI : tests + couverture, build de l'interface, résultats commentés sur chaque PR
 ```
+
+## Tests et CI
+
+```bash
+pip install -r requirements-dev.txt
+pytest --cov=auditor --cov=server --cov-report=term-missing
+```
+
+Sur chaque PR (et chaque push sur `main`), `.github/workflows/ci.yml` lance les tests avec la couverture et
+build l'interface, puis commente la PR : résultats des tests, couverture et taille du build. Le rapport HTML de
+couverture et l'interface construite sont téléchargeables dans les artefacts du run.
