@@ -10,7 +10,7 @@ at reading code, follows instructions and reliably outputs JSON. The team has no
   **Google (Gemini)**, then a model offered by that provider, and enters **their own API key** ("bring your own
   key").
 - **Local mode** (the "Modèle en ligne" box unticked, or `--provider ollama`): a model installed in **Ollama**
-  on the machine, no key, nothing sent outside. Default `qwen2.5:7b`, larger context (`num_ctx` 16384) and a low
+  on the machine, no key, nothing sent outside. Default `qwen2.5:7b`, larger context (`num_ctx` 32768, enough for 25 steps) and a low
   temperature (0.2) to keep a small model on track; one local audit at a time on the server.
 - One thin adapter per provider in `auditor/llm/` (`anthropic.py`, `openai.py`, `gemini.py`, `ollama.py`),
   behind a common interface

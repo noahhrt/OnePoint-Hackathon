@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atelier Lumen : contact</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#contenu">Aller au contenu</a>
+  <header>
+    <nav aria-label="Navigation principale">
+      <ul>
+        <li><a href="index.html" aria-current="page">Accueil</a></li>
+        <li><a href="#contact">Contact</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="contenu">
+    <h1>Atelier Lumen</h1>
+
+    <section aria-labelledby="titre-atelier">
+      <h2 id="titre-atelier">L'atelier</h2>
+      <img src="atelier.webp" alt="L'atelier vu depuis l'entrée, avec trois établis" width="640" height="400" loading="lazy">
+      <p>Nous restaurons des lampes anciennes depuis 2009.</p>
+    </section>
+
+    <section id="contact" aria-labelledby="titre-contact">
+      <h2 id="titre-contact">Nous écrire</h2>
+      <form id="contact-form" action="/contact" method="post" novalidate>
+        <label for="nom">Nom</label>
+        <input id="nom" name="nom" type="text" autocomplete="name" required>
+
+        <label for="courriel">Adresse e-mail</label>
+        <input id="courriel" name="courriel" type="email" autocomplete="email" required>
+
+        <label for="message">Message</label>
+        <textarea id="message" name="message" rows="5" required></textarea>
+
+        <button type="submit">Envoyer</button>
+        <p id="statut" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+  </main>
+
+  <footer>
+    <p>© 2026 Atelier Lumen</p>
+  </footer>
+</body>
+</html>

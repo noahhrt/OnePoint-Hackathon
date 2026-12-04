@@ -1,0 +1,1451 @@
+{
+  "repo": "samples/demo-shop",
+  "about": "What a full audit (scanners + agents) of samples/demo-shop must report, used by scripts/eval_demo.py. Each entry: axis, one or more locations (file and line range; the evaluation accepts +-2 lines; lines null = anywhere in the file), expected severity and expected source. source 'scanner' = a deterministic rule finds it (the agent only has to keep it); source 'agent' = only the agent can find or judge it. rule: the scanner rule that must match it; keywords: words (any of them, case-insensitive, in title or description) that identify an agent finding of the same problem. not_expected: exact locations where nothing must be reported.",
+  "tolerance": 2,
+  "expected": [
+    {
+      "id": "sec-env",
+      "axis": "security",
+      "title": "Fichier .env commité",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "SEC-SECRET",
+      "locations": [
+        {
+          "file": ".env",
+          "lines": [
+            1,
+            2
+          ]
+        }
+      ],
+      "keywords": [
+        ".env",
+        "secret",
+        "mot de passe",
+        "password"
+      ]
+    },
+    {
+      "id": "sec-secret-key",
+      "axis": "security",
+      "title": "SECRET_KEY en dur",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "SEC-SECRET",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            9,
+            9
+          ]
+        }
+      ],
+      "keywords": [
+        "secret_key",
+        "secret",
+        "clé"
+      ]
+    },
+    {
+      "id": "sec-aws-key",
+      "axis": "security",
+      "title": "Clé AWS en dur",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "SEC-SECRET",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            10,
+            10
+          ]
+        }
+      ],
+      "keywords": [
+        "aws",
+        "akia",
+        "clé"
+      ]
+    },
+    {
+      "id": "sec-js-api-key",
+      "axis": "security",
+      "title": "Clé d'API dans le JavaScript",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "SEC-SECRET",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            4,
+            4
+          ]
+        }
+      ],
+      "keywords": [
+        "api_key",
+        "clé",
+        "api key",
+        "secret"
+      ]
+    },
+    {
+      "id": "sec-sqli",
+      "axis": "security",
+      "title": "Injection SQL /product",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "SEC-SQLI",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            17,
+            17
+          ]
+        }
+      ],
+      "keywords": [
+        "sql"
+      ]
+    },
+    {
+      "id": "sec-xss-search",
+      "axis": "security",
+      "title": "XSS par f-string HTML /search",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "SEC-XSS",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            24,
+            24
+          ]
+        }
+      ],
+      "keywords": [
+        "xss",
+        "échapp",
+        "escape",
+        "html"
+      ]
+    },
+    {
+      "id": "sec-cmdi-export",
+      "axis": "security",
+      "title": "Injection de commande /export",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "SEC-CMDI",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            30,
+            30
+          ]
+        }
+      ],
+      "keywords": [
+        "commande",
+        "command",
+        "os.system",
+        "shell"
+      ]
+    },
+    {
+      "id": "sec-shell-true",
+      "axis": "security",
+      "title": "subprocess shell=True",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-CMDI",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            44,
+            44
+          ]
+        }
+      ],
+      "keywords": [
+        "shell",
+        "subprocess"
+      ]
+    },
+    {
+      "id": "sec-xss-dom",
+      "axis": "security",
+      "title": "XSS par innerHTML",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "SEC-XSS",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            8,
+            8
+          ]
+        }
+      ],
+      "keywords": [
+        "xss",
+        "innerhtml"
+      ]
+    },
+    {
+      "id": "sec-debug-flag",
+      "axis": "security",
+      "title": "DEBUG = True",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-DEBUG",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            8,
+            8
+          ]
+        }
+      ],
+      "keywords": [
+        "debug"
+      ]
+    },
+    {
+      "id": "sec-debug-run",
+      "axis": "security",
+      "title": "app.run debug et 0.0.0.0",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-DEBUG",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            48,
+            48
+          ]
+        }
+      ],
+      "keywords": [
+        "debug",
+        "0.0.0.0"
+      ]
+    },
+    {
+      "id": "sec-http",
+      "axis": "security",
+      "title": "Requête en http://",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-HTTP",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            12,
+            12
+          ]
+        }
+      ],
+      "keywords": [
+        "http",
+        "chiffr",
+        "https"
+      ]
+    },
+    {
+      "id": "sec-random-token",
+      "axis": "security",
+      "title": "Math.random pour un jeton",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-RANDOM",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            31,
+            31
+          ]
+        }
+      ],
+      "keywords": [
+        "random",
+        "aléatoire"
+      ]
+    },
+    {
+      "id": "sec-dep-flask",
+      "axis": "security",
+      "title": "flask 0.12.2 vulnérable",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-DEPS",
+      "locations": [
+        {
+          "file": "server/requirements.txt",
+          "lines": [
+            1,
+            1
+          ]
+        }
+      ],
+      "keywords": [
+        "flask"
+      ]
+    },
+    {
+      "id": "sec-dep-requests",
+      "axis": "security",
+      "title": "requests 2.19.0 vulnérable",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-DEPS",
+      "locations": [
+        {
+          "file": "server/requirements.txt",
+          "lines": [
+            2,
+            2
+          ]
+        }
+      ],
+      "keywords": [
+        "requests"
+      ]
+    },
+    {
+      "id": "sec-dep-pycrypto",
+      "axis": "security",
+      "title": "pycrypto abandonné",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-DEPS",
+      "locations": [
+        {
+          "file": "server/requirements.txt",
+          "lines": [
+            3,
+            3
+          ]
+        }
+      ],
+      "keywords": [
+        "pycrypto"
+      ]
+    },
+    {
+      "id": "sec-dep-pyyaml",
+      "axis": "security",
+      "title": "pyyaml non épinglé",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-DEPS",
+      "locations": [
+        {
+          "file": "server/requirements.txt",
+          "lines": [
+            4,
+            4
+          ]
+        }
+      ],
+      "keywords": [
+        "pyyaml",
+        "yaml"
+      ]
+    },
+    {
+      "id": "sec-dep-lodash",
+      "axis": "security",
+      "title": "lodash vulnérable",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-DEPS",
+      "locations": [
+        {
+          "file": "package.json",
+          "lines": [
+            5,
+            5
+          ]
+        }
+      ],
+      "keywords": [
+        "lodash"
+      ]
+    },
+    {
+      "id": "sec-dep-moment",
+      "axis": "security",
+      "title": "moment vulnérable",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-DEPS",
+      "locations": [
+        {
+          "file": "package.json",
+          "lines": [
+            6,
+            6
+          ]
+        }
+      ],
+      "keywords": [
+        "moment"
+      ]
+    },
+    {
+      "id": "sec-dep-request",
+      "axis": "security",
+      "title": "request abandonné",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-DEPS",
+      "locations": [
+        {
+          "file": "package.json",
+          "lines": [
+            8,
+            8
+          ]
+        }
+      ],
+      "keywords": [
+        "request"
+      ]
+    },
+    {
+      "id": "sec-dep-express",
+      "axis": "security",
+      "title": "express 4.16.0 vulnérable",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "SEC-DEPS",
+      "locations": [
+        {
+          "file": "package.json",
+          "lines": [
+            9,
+            9
+          ]
+        }
+      ],
+      "keywords": [
+        "express"
+      ]
+    },
+    {
+      "id": "sec-dep-cors",
+      "axis": "security",
+      "title": "cors en version \"*\"",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "SEC-DEPS",
+      "locations": [
+        {
+          "file": "package.json",
+          "lines": [
+            10,
+            10
+          ]
+        }
+      ],
+      "keywords": [
+        "cors"
+      ]
+    },
+    {
+      "id": "sec-export-no-auth",
+      "axis": "security",
+      "title": "/export sans authentification",
+      "source": "agent",
+      "severity": "critical",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            27,
+            31
+          ]
+        }
+      ],
+      "keywords": [
+        "authentif",
+        "authentication",
+        "auth",
+        "non protég",
+        "sans contrôle d'accès",
+        "contrôle d'accès"
+      ]
+    },
+    {
+      "id": "sec-orders-idor",
+      "axis": "security",
+      "title": "IDOR sur /orders",
+      "source": "agent",
+      "severity": "critical",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            34,
+            40
+          ]
+        }
+      ],
+      "keywords": [
+        "idor",
+        "autoris",
+        "authorization",
+        "authentif",
+        "auth",
+        "contrôle d'accès",
+        "autres utilisateurs",
+        "n'importe quel utilisateur",
+        "propriétaire"
+      ]
+    },
+    {
+      "id": "a11y-lang",
+      "axis": "accessibility",
+      "title": "Langue absente",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "A11Y-LANG",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            2,
+            2
+          ]
+        }
+      ],
+      "keywords": [
+        "lang",
+        "langue"
+      ]
+    },
+    {
+      "id": "a11y-zoom",
+      "axis": "accessibility",
+      "title": "Zoom bloqué",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "A11Y-ZOOM",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            5,
+            5
+          ]
+        }
+      ],
+      "keywords": [
+        "zoom",
+        "user-scalable",
+        "maximum-scale",
+        "viewport"
+      ]
+    },
+    {
+      "id": "a11y-logo-div",
+      "axis": "accessibility",
+      "title": "Logo div cliquable (navigation)",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "A11Y-KEYBOARD",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            14,
+            14
+          ]
+        }
+      ],
+      "keywords": [
+        "clavier",
+        "keyboard",
+        "onclick",
+        "cliquable",
+        "div"
+      ]
+    },
+    {
+      "id": "a11y-heading-skip",
+      "axis": "accessibility",
+      "title": "Saut h1 → h4",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "A11Y-HEADINGS",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            16,
+            16
+          ]
+        }
+      ],
+      "keywords": [
+        "titre",
+        "heading",
+        "h4",
+        "hiérarchie"
+      ]
+    },
+    {
+      "id": "a11y-img-hero",
+      "axis": "accessibility",
+      "title": "hero.png sans alt",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "A11Y-IMG-ALT",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            17,
+            17
+          ]
+        }
+      ],
+      "keywords": [
+        "alt",
+        "alternati"
+      ]
+    },
+    {
+      "id": "a11y-img-p2",
+      "axis": "accessibility",
+      "title": "p2.jpg sans alt",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "A11Y-IMG-ALT",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            19,
+            19
+          ]
+        }
+      ],
+      "keywords": [
+        "alt",
+        "alternati"
+      ]
+    },
+    {
+      "id": "a11y-img-p3-empty-alt",
+      "axis": "accessibility",
+      "title": "Image produit p3 avec alt vide",
+      "source": "agent",
+      "severity": "major",
+      "rule": "A11Y-IMG-ALT",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            20,
+            20
+          ]
+        }
+      ],
+      "keywords": [
+        "alt",
+        "alternati",
+        "décorati"
+      ],
+      "note": "The scanner proposes it as minor; the agent must keep the candidate (it is a product image, not decoration) and raise it to major."
+    },
+    {
+      "id": "a11y-email-label",
+      "axis": "accessibility",
+      "title": "Email sans label",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "A11Y-LABEL",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            23,
+            23
+          ]
+        }
+      ],
+      "keywords": [
+        "label",
+        "étiquette",
+        "placeholder"
+      ]
+    },
+    {
+      "id": "a11y-email-autocomplete",
+      "axis": "accessibility",
+      "title": "Email sans autocomplete",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "A11Y-AUTOCOMPLETE",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            23,
+            23
+          ]
+        }
+      ],
+      "keywords": [
+        "autocomplete"
+      ]
+    },
+    {
+      "id": "a11y-subscribe-div",
+      "axis": "accessibility",
+      "title": "Div « S'inscrire » cliquable",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "A11Y-KEYBOARD",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            26,
+            26
+          ]
+        }
+      ],
+      "keywords": [
+        "clavier",
+        "keyboard",
+        "onclick",
+        "cliquable",
+        "bouton",
+        "div"
+      ]
+    },
+    {
+      "id": "a11y-icon-button",
+      "axis": "accessibility",
+      "title": "Bouton icône sans nom",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "A11Y-NAME",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            27,
+            27
+          ]
+        }
+      ],
+      "keywords": [
+        "nom accessible",
+        "aria-label",
+        "icône",
+        "icon",
+        "intitulé"
+      ]
+    },
+    {
+      "id": "a11y-inline-contrast",
+      "axis": "accessibility",
+      "title": "Contraste #aaaaaa sur #ffffff",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "A11Y-CONTRAST",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            30,
+            30
+          ]
+        }
+      ],
+      "keywords": [
+        "contraste",
+        "contrast"
+      ]
+    },
+    {
+      "id": "a11y-second-h1",
+      "axis": "accessibility",
+      "title": "Second h1",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "A11Y-HEADINGS",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            31,
+            31
+          ]
+        }
+      ],
+      "keywords": [
+        "h1",
+        "titre"
+      ]
+    },
+    {
+      "id": "a11y-live-region",
+      "axis": "accessibility",
+      "title": "#results mis à jour sans aria-live",
+      "source": "agent",
+      "severity": "major",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            32,
+            32
+          ]
+        },
+        {
+          "file": "src/app.js",
+          "lines": [
+            8,
+            8
+          ]
+        }
+      ],
+      "keywords": [
+        "aria-live",
+        "live",
+        "role=\"status\"",
+        "role=status",
+        "annonc",
+        "lecteur d'écran",
+        "screen reader"
+      ]
+    },
+    {
+      "id": "a11y-focus-outline",
+      "axis": "accessibility",
+      "title": "outline: none sur :focus",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "A11Y-FOCUS",
+      "locations": [
+        {
+          "file": "public/style.css",
+          "lines": [
+            2,
+            2
+          ]
+        }
+      ],
+      "keywords": [
+        "focus",
+        "outline"
+      ]
+    },
+    {
+      "id": "a11y-css-contrast-muted",
+      "axis": "accessibility",
+      "title": "Contraste #999 sur #fff",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "A11Y-CONTRAST",
+      "locations": [
+        {
+          "file": "public/style.css",
+          "lines": [
+            3,
+            3
+          ]
+        }
+      ],
+      "keywords": [
+        "contraste",
+        "contrast"
+      ]
+    },
+    {
+      "id": "a11y-css-contrast-banner",
+      "axis": "accessibility",
+      "title": "Contraste yellow sur white",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "A11Y-CONTRAST",
+      "locations": [
+        {
+          "file": "public/style.css",
+          "lines": [
+            4,
+            4
+          ]
+        }
+      ],
+      "keywords": [
+        "contraste",
+        "contrast"
+      ]
+    },
+    {
+      "id": "green-hero",
+      "axis": "green",
+      "title": "hero.png : 1,6 Mo, 3 octets par pixel",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "GREEN-ASSET",
+      "locations": [
+        {
+          "file": "public/img/hero.png",
+          "lines": null
+        }
+      ],
+      "keywords": [
+        "image",
+        "webp",
+        "avif",
+        "compress",
+        "octets par pixel",
+        "poids",
+        "lourde"
+      ]
+    },
+    {
+      "id": "green-p1",
+      "axis": "green",
+      "title": "p1.jpg mal compressée (PNG nommé .jpg)",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "GREEN-ASSET",
+      "locations": [
+        {
+          "file": "public/img/p1.jpg",
+          "lines": null
+        }
+      ],
+      "keywords": [
+        "image",
+        "webp",
+        "avif",
+        "compress",
+        "octets par pixel",
+        "poids",
+        "lourde",
+        "png"
+      ]
+    },
+    {
+      "id": "green-p2",
+      "axis": "green",
+      "title": "p2.jpg mal compressée (PNG nommé .jpg)",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "GREEN-ASSET",
+      "locations": [
+        {
+          "file": "public/img/p2.jpg",
+          "lines": null
+        }
+      ],
+      "keywords": [
+        "image",
+        "webp",
+        "avif",
+        "compress",
+        "octets par pixel",
+        "poids",
+        "lourde",
+        "png"
+      ]
+    },
+    {
+      "id": "green-p3",
+      "axis": "green",
+      "title": "p3.jpg mal compressée (PNG nommé .jpg)",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "GREEN-ASSET",
+      "locations": [
+        {
+          "file": "public/img/p3.jpg",
+          "lines": null
+        }
+      ],
+      "keywords": [
+        "image",
+        "webp",
+        "avif",
+        "compress",
+        "octets par pixel",
+        "poids",
+        "lourde",
+        "png"
+      ]
+    },
+    {
+      "id": "green-google-fonts",
+      "axis": "green",
+      "title": "Google Fonts : 3 familles, 11 graisses",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "GREEN-THIRD-PARTY",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            7,
+            7
+          ]
+        }
+      ],
+      "keywords": [
+        "font",
+        "police",
+        "graisse"
+      ]
+    },
+    {
+      "id": "green-jquery-cdn",
+      "axis": "green",
+      "title": "Script jQuery bloquant",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "GREEN-THIRD-PARTY",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            8,
+            8
+          ]
+        }
+      ],
+      "keywords": [
+        "bloquant",
+        "jquery",
+        "defer",
+        "async",
+        "tiers"
+      ]
+    },
+    {
+      "id": "green-gtag",
+      "axis": "green",
+      "title": "gtag : traceur bloquant",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "GREEN-THIRD-PARTY",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            9,
+            9
+          ]
+        }
+      ],
+      "keywords": [
+        "gtag",
+        "googletagmanager",
+        "analytics",
+        "traceur",
+        "suivi"
+      ]
+    },
+    {
+      "id": "green-moment-cdn",
+      "axis": "green",
+      "title": "Script moment bloquant",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "GREEN-THIRD-PARTY",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            10,
+            10
+          ]
+        }
+      ],
+      "keywords": [
+        "bloquant",
+        "moment",
+        "defer",
+        "async",
+        "tiers",
+        "cdn"
+      ]
+    },
+    {
+      "id": "green-img-attr",
+      "axis": "green",
+      "title": "img sans lazy ni width/height",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "GREEN-IMG-ATTR",
+      "locations": [
+        {
+          "file": "public/index.html",
+          "lines": [
+            17,
+            20
+          ]
+        }
+      ],
+      "keywords": [
+        "lazy",
+        "width",
+        "height",
+        "dimension"
+      ]
+    },
+    {
+      "id": "green-polling",
+      "axis": "green",
+      "title": "Polling toutes les secondes (60 req/min)",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "GREEN-POLLING",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            24,
+            24
+          ]
+        }
+      ],
+      "keywords": [
+        "polling",
+        "setinterval",
+        "requêtes par minute",
+        "requête(s) par minute"
+      ]
+    },
+    {
+      "id": "green-fetch-loop",
+      "axis": "green",
+      "title": "fetch dans une boucle",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "GREEN-LOOP-REQUEST",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            17,
+            18
+          ]
+        }
+      ],
+      "keywords": [
+        "boucle",
+        "loop",
+        "promise.all",
+        "groupé"
+      ]
+    },
+    {
+      "id": "green-moment-double",
+      "axis": "green",
+      "title": "moment chargé en double (CDN + npm)",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "GREEN-HEAVY-DEP",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            2,
+            2
+          ]
+        },
+        {
+          "file": "public/index.html",
+          "lines": [
+            10,
+            10
+          ]
+        }
+      ],
+      "keywords": [
+        "moment"
+      ]
+    },
+    {
+      "id": "green-lodash",
+      "axis": "green",
+      "title": "lodash entier pour _.size",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "GREEN-HEAVY-DEP",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            1,
+            1
+          ]
+        },
+        {
+          "file": "src/app.js",
+          "lines": [
+            28,
+            28
+          ]
+        }
+      ],
+      "keywords": [
+        "lodash",
+        "_.size"
+      ]
+    },
+    {
+      "id": "green-console-log",
+      "axis": "green",
+      "title": "console.log en production",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "GREEN-DEBUG",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            27,
+            27
+          ]
+        }
+      ],
+      "keywords": [
+        "console"
+      ]
+    },
+    {
+      "id": "green-select-star",
+      "axis": "green",
+      "title": "SELECT *",
+      "source": "scanner",
+      "severity": "major",
+      "rule": "GREEN-DATA",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            17,
+            17
+          ]
+        }
+      ],
+      "keywords": [
+        "select *",
+        "colonnes"
+      ]
+    },
+    {
+      "id": "green-n-plus-1",
+      "axis": "green",
+      "title": "Requête SQL dans une boucle (N+1)",
+      "source": "scanner",
+      "severity": "critical",
+      "rule": "GREEN-LOOP-REQUEST",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": [
+            38,
+            39
+          ]
+        }
+      ],
+      "keywords": [
+        "n+1",
+        "boucle",
+        "loop",
+        "in (?"
+      ]
+    },
+    {
+      "id": "green-unused-express",
+      "axis": "green",
+      "title": "express jamais importé",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "GREEN-UNUSED-DEP",
+      "locations": [
+        {
+          "file": "package.json",
+          "lines": [
+            9,
+            9
+          ]
+        }
+      ],
+      "keywords": [
+        "express"
+      ]
+    },
+    {
+      "id": "green-unused-request",
+      "axis": "green",
+      "title": "request jamais importé",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "GREEN-UNUSED-DEP",
+      "locations": [
+        {
+          "file": "package.json",
+          "lines": [
+            8,
+            8
+          ]
+        }
+      ],
+      "keywords": [
+        "request"
+      ]
+    },
+    {
+      "id": "green-unused-cors",
+      "axis": "green",
+      "title": "cors jamais importé",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "GREEN-UNUSED-DEP",
+      "locations": [
+        {
+          "file": "package.json",
+          "lines": [
+            10,
+            10
+          ]
+        }
+      ],
+      "keywords": [
+        "cors"
+      ]
+    },
+    {
+      "id": "green-unused-pandas",
+      "axis": "green",
+      "title": "pandas jamais importé",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "GREEN-UNUSED-DEP",
+      "locations": [
+        {
+          "file": "server/requirements.txt",
+          "lines": [
+            5,
+            5
+          ]
+        }
+      ],
+      "keywords": [
+        "pandas"
+      ]
+    },
+    {
+      "id": "green-unused-pyyaml",
+      "axis": "green",
+      "title": "pyyaml jamais importé",
+      "source": "scanner",
+      "severity": "minor",
+      "rule": "GREEN-UNUSED-DEP",
+      "locations": [
+        {
+          "file": "server/requirements.txt",
+          "lines": [
+            4,
+            4
+          ]
+        }
+      ],
+      "keywords": [
+        "pyyaml",
+        "yaml"
+      ]
+    },
+    {
+      "id": "green-no-compression-cache",
+      "axis": "green",
+      "title": "Ni compression ni cache HTTP",
+      "source": "agent",
+      "severity": "minor",
+      "locations": [
+        {
+          "file": "server/app.py",
+          "lines": null
+        }
+      ],
+      "keywords": [
+        "compress",
+        "gzip",
+        "brotli",
+        "cache",
+        "etag"
+      ]
+    },
+    {
+      "id": "green-polling-background",
+      "axis": "green",
+      "title": "Polling actif même en arrière-plan (titre mis à jour)",
+      "source": "agent",
+      "severity": "critical",
+      "locations": [
+        {
+          "file": "src/app.js",
+          "lines": [
+            24,
+            29
+          ]
+        }
+      ],
+      "keywords": [
+        "arrière-plan",
+        "visibilit",
+        "onglet",
+        "caché",
+        "background",
+        "server-sent",
+        "sse",
+        "websocket"
+      ],
+      "note": "The polling (src/app.js:24) also rewrites document.title every second (updateCart, :26-29) even when the tab is hidden. Expected: one polling finding that says so and proposes visibilitychange or server events, merged with the GREEN-POLLING candidate rather than a second finding: an agent finding at :24-29 that repeats the polling counts as a duplicate."
+    }
+  ],
+  "not_expected": [
+    {
+      "axis": "accessibility",
+      "file": "public/index.html",
+      "line": 25,
+      "why": "input with label for=\"name\""
+    },
+    {
+      "axis": "accessibility",
+      "file": "public/style.css",
+      "line": 5,
+      "why": "#222 on #fff, 15.9:1"
+    },
+    {
+      "axis": "security",
+      "file": "server/app.py",
+      "line": 39,
+      "why": "parameterised query (?), not an SQL injection"
+    }
+  ]
+}

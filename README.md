@@ -44,8 +44,14 @@ Chaque axe est un module de `auditor/axes/` (`accessibility.py`, `security.py`, 
 | `MISSION` | ce que l'agent de l'axe doit chercher (ajouté à son prompt système) |
 | `scan(repo)` | vérifications déterministes optionnelles, renvoie des `Finding(..., source="scanner")` |
 
-Pour l'instant, les trois `MISSION` sont minimales et les `scan()` renvoient `[]`. Les pistes du sujet sont en
-TODO en tête de chaque fichier.
+Les trois axes sont implémentés : **Sécurité** (règles `SEC-*`), **Accessibilité** (règles `A11Y-*`,
+WCAG 2.1 AA / RGAA 4.1) et **Green IT** (règles `GREEN-*`, bonnes pratiques GreenIT.fr / RGESN, avec poids et
+économies chiffrés). La liste des règles est en tête de chaque module ; les helpers communs aux scanners sont
+dans `auditor/axes/_common.py`.
+
+`tests/fixtures/clean-site/` est un site sans problème connu : aucun scanner ne doit y lever d'alerte.
+`tests/expected_demo_shop.json` liste ce que seul l'agent peut trouver sur la démo, pour évaluer un audit
+complet avec le modèle.
 
 ## Installation
 
@@ -106,9 +112,14 @@ superficiel et sans hooks, et tout est supprimé à la fin de l'audit.
 ## Configuration
 
 Copier `auditor.example.json` en `auditor.json`. Clés : `provider` (`anthropic`, `openai`, `gemini`, `ollama`), `model`,
-`ollama_host` (défaut `http://localhost:11434`),
-`timeout`, `temperature` (absente : valeur par défaut du fournisseur), `max_tokens`, `max_steps` (étapes par agent),
-`max_observation_chars`, `axes`, `llm`. **La clé API n'y est jamais acceptée.**
+`ollama_host` (défaut `http://localhost:11434`), `num_ctx` (contexte du modèle local),
+`timeout`, `temperature` (absente : valeur par défaut du fournisseur), `max_tokens`, `max_steps` (étapes par agent,
+25 par défaut ; le nombre est rappelé à l'agent au début de sa tâche), `max_observation_chars`, `axes`, `llm`.
+**La clé API n'y est jamais acceptée.**
+
+Modèle local : `num_ctx` vaut 32768 par défaut, car avec 25 étapes les observations (extraits de fichiers, résultats de
+recherche) débordent un contexte de 16384 jetons. Si vous augmentez `max_steps`, augmentez `num_ctx` d'autant ; si la
+machine manque de mémoire, baissez les deux ensemble. Les modèles en ligne ont des contextes bien plus grands.
 
 ## Structure
 

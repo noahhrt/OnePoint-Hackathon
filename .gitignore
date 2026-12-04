@@ -18,3 +18,4 @@ htmlcov/
 test-results/
 code-coverage-results.md
 frontend/build-results.md
+eval_runs/

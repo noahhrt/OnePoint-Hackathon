@@ -180,7 +180,7 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(req.full_url, "http://localhost:11434/api/chat")
         self.assertIsNone(req.get_header("Authorization"))
         body = rec.body
-        self.assertEqual(body["options"]["num_ctx"], 16384)
+        self.assertEqual(body["options"]["num_ctx"], 32768)
         self.assertEqual(body["options"]["temperature"], 0.2)  # low by default for small models
         self.assertEqual(body["messages"][0]["role"], "system")
         self.assertNotIn("additionalProperties", json.dumps(body["format"]))

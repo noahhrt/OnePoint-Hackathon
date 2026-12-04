@@ -23,7 +23,10 @@ class Config:
     timeout: float = 120.0              # seconds per request to the provider
     temperature: float | None = None    # None: the provider's default (some models refuse any other)
     max_tokens: int = 8192              # per answer; reasoning models also spend it on thinking
-    max_steps: int = 15                 # ReAct steps per axis agent
+    # Local model only: Ollama's context window. 25 steps of observations overflow 16384 tokens;
+    # raise it together with max_steps, lower both if the machine runs out of memory.
+    num_ctx: int = 32768
+    max_steps: int = 25                 # ReAct steps per axis agent (reminded to the agent in its task)
     max_observation_chars: int = 3500   # tool results longer than this are truncated
     axes: list[str] = field(default_factory=lambda: ["accessibility", "security", "green"])
     llm: bool = True                    # False: scanners only, no agent (fast, offline, free)
@@ -34,7 +37,7 @@ class Config:
 
     def client_options(self) -> dict[str, Any]:
         return {"timeout": self.timeout, "temperature": self.temperature, "max_tokens": self.max_tokens,
-                "host": self.ollama_host}
+                "host": self.ollama_host, "num_ctx": self.num_ctx}
 
 
 class ConfigError(Exception):

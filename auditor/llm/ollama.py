@@ -15,12 +15,13 @@ class OllamaClient(LLMClient):
     needs_key = False
     retries = 0  # a local server that refuses the connection won't accept it two seconds later
 
-    def __init__(self, api_key: str | None, model: str, *, host: str = DEFAULT_HOST, timeout: float = 120.0,
-                 temperature: float | None = None, max_tokens: int = 8192):
+    def __init__(self, api_key: str | None, model: str, *, host: str = DEFAULT_HOST, num_ctx: int = 32768,
+                 timeout: float = 120.0, temperature: float | None = None, max_tokens: int = 8192):
         # Local models are slower than hosted ones; a low temperature keeps small models on track.
         super().__init__(None, model, timeout=max(timeout, 300.0),
                          temperature=0.2 if temperature is None else temperature, max_tokens=max_tokens)
         self.host = host.rstrip("/")
+        self.num_ctx = num_ctx
 
     def _headers(self) -> dict[str, str]:
         return {}
@@ -55,8 +56,8 @@ class OllamaClient(LLMClient):
             "messages": messages,
             "stream": False,
             "keep_alive": "30m",
-            # Ollama's default context is too short for file contents plus the step history.
-            "options": {"num_ctx": 16384, "temperature": self.temperature, "num_predict": self.max_tokens},
+            # Ollama's default context is far too short for file contents plus the step history.
+            "options": {"num_ctx": self.num_ctx, "temperature": self.temperature, "num_predict": self.max_tokens},
         }
         if schema is not None:
             payload["format"] = response_schema(schema)

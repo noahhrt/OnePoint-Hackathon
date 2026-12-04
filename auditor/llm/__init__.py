@@ -43,13 +43,16 @@ ENV_VARS = {
 
 
 def make_client(provider: str, api_key: str | None, model: str | None = None, *, host: str | None = None,
-                **options: Any) -> LLMClient:
-    """options: timeout, temperature, max_tokens; host is for Ollama only.
+                num_ctx: int | None = None, **options: Any) -> LLMClient:
+    """options: timeout, temperature, max_tokens; host and num_ctx are for Ollama only.
     Raises ValueError (unknown provider) or AuthError (a hosted provider without a key)."""
     if provider not in PROVIDERS:
         raise ValueError(f"Fournisseur inconnu : {provider} (choix : {', '.join(PROVIDERS)})")
-    if provider == "ollama" and host:
-        options["host"] = host
+    if provider == "ollama":
+        if host:
+            options["host"] = host
+        if num_ctx:
+            options["num_ctx"] = num_ctx
     return PROVIDERS[provider](api_key, model or DEFAULT_MODELS[provider], **options)
 
 

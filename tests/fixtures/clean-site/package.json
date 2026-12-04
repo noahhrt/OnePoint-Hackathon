@@ -1,0 +1,12 @@
+{
+  "name": "clean-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fixture de test : site sans problème connu, pour vérifier que les scanners ne produisent pas de faux positifs.",
+  "scripts": {
+    "build": "esbuild app.js --bundle --minify --outfile=dist/app.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

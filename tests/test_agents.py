@@ -1,3 +1,4 @@
+import contextlib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -20,7 +21,10 @@ def fake_scan(repo):
 
 
 def run(client, **cfg):
-    with mock.patch.object(AXES["security"], "scan", fake_scan):
+    """Workflow tests: the security axis returns fake_scan, the other scanners nothing."""
+    with contextlib.ExitStack() as stack:
+        for axis, module in AXES.items():
+            stack.enter_context(mock.patch.object(module, "scan", fake_scan if axis == "security" else lambda repo: []))
         events = list(Auditor(Repo.load(DEMO), Config(**cfg), client, name="demo").run())
     report = next(e.data["report"] for e in events if e.type == "report")
     return events, report
@@ -85,6 +89,39 @@ class AgentWorkflowTest(unittest.TestCase):
         md = to_markdown(report)
         for heading in ("# Rapport d'audit : demo", "## Accessibilité", "## Sécurité", "## Green IT"):
             self.assertIn(heading, md)
+
+
+class GuardTest(unittest.TestCase):
+    def test_repeated_call_stops_the_agent(self):
+        same = step("read_file", "server/app.py:1-10")
+        client = ScriptedClient(steps=[same, same, same, same, same, step("answer", "jamais atteint")])
+        events, report = run(client, axes=["security"])
+        steps = [e for e in events if e.type == "step"]
+        self.assertEqual(len(steps), 3)                          # stopped at the 3rd identical call
+        self.assertIn("MUST use another tool", steps[1].data["observation"])
+        self.assertTrue(steps[2].data["failed"])
+        self.assertEqual(report["axes"]["security"]["agent_notes"],
+                         "Agent arrêté : il répétait la même action en boucle.")
+
+    def test_different_calls_are_not_stopped(self):
+        calls = [step("read_file", f"server/app.py:{n}-{n + 5}") for n in range(1, 20, 5)]
+        events, _ = run(ScriptedClient(steps=calls), axes=["security"])
+        self.assertEqual(sum(e.type == "step" for e in events), 5)   # 4 reads + answer
+
+    def test_candidate_line_cannot_be_reported_again(self):
+        finding = {"file": "server/app.py", "line": 17, "severity": "critical", "title": "SQLi",
+                   "description": "d", "fix": "f"}
+        client = ScriptedClient(steps=[
+            step("report_finding", finding),                       # S1 is already at server/app.py:17
+            step("dismiss_candidate", "S1: faux positif"),
+            step("report_finding", dict(finding, title="Injection SQL confirmée")),  # allowed once dismissed
+        ])
+        events, report = run(client, axes=["security"])
+        steps = [e.data for e in events if e.type == "step"]
+        self.assertTrue(steps[0]["failed"])
+        self.assertIn("candidate S1", steps[0]["observation"])
+        self.assertIn("Recorded", steps[2]["observation"])
+        self.assertIn("Injection SQL confirmée", [f["title"] for f in report["findings"]])
 
 
 class StoreTest(unittest.TestCase):
