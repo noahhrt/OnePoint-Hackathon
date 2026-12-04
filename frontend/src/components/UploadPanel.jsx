@@ -30,6 +30,7 @@ const UploadPanel = ({ onStart }) => {
   }
 
   const current = providers.find((p) => p.id === provider)
+  const isCopilot = provider === 'copilot'  // a GitHub token rather than an API key
 
   useEffect(() => {
     getProviders()
@@ -183,8 +184,8 @@ const UploadPanel = ({ onStart }) => {
           <div className="option-row">
             <input id={ids.llm} type="checkbox" checked={online} onChange={(e) => setOnline(e.target.checked)} />
             <label htmlFor={ids.llm}>
-              Modèle en ligne <span className="hint">(Claude, ChatGPT ou Gemini, avec votre clé ; sinon : modèle
-              local, rien ne sort de la machine)</span>
+              Modèle en ligne <span className="hint">(Claude, ChatGPT, Gemini ou GitHub Copilot, avec votre clé ;
+              sinon : modèle local, rien ne sort de la machine)</span>
             </label>
           </div>
 
@@ -224,9 +225,12 @@ const UploadPanel = ({ onStart }) => {
               </fieldset>
 
               <div className="field">
-                <label htmlFor={ids.key}>Clé API {current?.label}</label>
+                <label htmlFor={ids.key}>
+                  {isCopilot ? 'Jeton GitHub (fine-grained, github_pat_…)' : `Clé API ${current?.label || ''}`}
+                </label>
                 <div className="key-row">
-                  <input id={ids.key} type="password" value={apiKey} placeholder="Collez votre clé"
+                  <input id={ids.key} type="password" value={apiKey}
+                         placeholder={isCopilot ? 'Collez votre jeton GitHub' : 'Collez votre clé'}
                          autoComplete="off" spellCheck={false} aria-describedby={ids.keyHelp}
                          aria-invalid={keyState.status === 'error'}
                          onChange={(e) => { setApiKey(e.target.value); setKeyState({ status: 'idle', message: '' }) }}
@@ -243,8 +247,10 @@ const UploadPanel = ({ onStart }) => {
                 )}
                 <p id={ids.keyHelp} className="hint">
                   Utilisée pour cet audit uniquement : ni enregistrée, ni journalisée, oubliée au rechargement de la
-                  page. Le code du dépôt est envoyé à {current?.label || 'ce fournisseur'}, et l’usage est facturé
-                  sur votre compte.
+                  page. Le code du dépôt est envoyé à {current?.label || 'ce fournisseur'}
+                  {isCopilot
+                    ? ', et l’usage compte dans votre forfait Copilot (abonnement actif nécessaire).'
+                    : ', et l’usage est facturé sur votre compte.'}
                 </p>
               </div>
 
