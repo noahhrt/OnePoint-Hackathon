@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from auditor.llm import DEFAULT_MODELS, ENV_VARS, PROVIDERS
+from auditor.repo import DEFAULT_EXCLUDE
 
 CONFIG_FILE = Path("auditor.json")
 
@@ -30,10 +31,17 @@ class Config:
     max_observation_chars: int = 3500   # tool results longer than this are truncated
     axes: list[str] = field(default_factory=lambda: ["accessibility", "security", "green"])
     llm: bool = True                    # False: scanners only, no agent (fast, offline, free)
+    # Left out of the audit: DEFAULT_EXCLUDE (tests, fixtures, examples) unless default_exclude is
+    # False, plus these patterns ('legacy/' a directory, '*.generated.js' a file name glob).
+    exclude: list[str] = field(default_factory=list)
+    default_exclude: bool = True
 
     @property
     def resolved_model(self) -> str:
         return self.model or DEFAULT_MODELS[self.provider]
+
+    def exclusions(self) -> list[str]:
+        return [*(DEFAULT_EXCLUDE if self.default_exclude else ()), *self.exclude]
 
     def client_options(self) -> dict[str, Any]:
         return {"timeout": self.timeout, "temperature": self.temperature, "max_tokens": self.max_tokens,

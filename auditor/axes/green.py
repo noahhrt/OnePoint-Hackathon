@@ -28,7 +28,7 @@ from html.parser import HTMLParser
 from pathlib import PurePosixPath
 from urllib.parse import parse_qs, urlsplit
 
-from auditor.axes._common import call_args, find_lines, iter_text_files, make_finding
+from auditor.axes._common import call_args, code_views, find_lines, iter_text_files, make_finding, string_at
 from auditor.findings import Finding
 from auditor.repo import Repo, RepoFile, line_of
 
@@ -749,6 +749,13 @@ IMPORT_NAMES = {   # PyPI name -> import names, when they differ
     "protobuf": ["google.protobuf"], "pyjwt": ["jwt"], "python-jose": ["jose"], "flask-cors": ["flask_cors"],
     "django-cors-headers": ["corsheaders"], "djangorestframework": ["rest_framework"],
     "python-multipart": ["multipart"], "msgpack-python": ["msgpack"], "typing-extensions": ["typing_extensions"],
+    "github-copilot-sdk": ["copilot"],
+}
+# Packages that are used without being imported by name: another package loads them.
+IMPLIED_BY = {
+    "httpx": {"fastapi.testclient", "starlette.testclient"},   # the TestClient runs on httpx
+    "python-multipart": {"fastapi", "starlette"},              # form uploads
+    "jinja2": {"fastapi.templating", "starlette.templating", "flask"},
 }
 PY_TOOLS = {"gunicorn", "uvicorn", "waitress", "hypercorn", "daphne", "pytest", "black", "flake8", "mypy", "ruff",
             "isort", "pylint", "coverage", "tox", "wheel", "setuptools", "pip", "twine", "pre-commit", "ipython",
@@ -768,7 +775,8 @@ def import_names(requirement: str) -> set[str]:
 
 def scan_unused_deps(repo: Repo) -> list[Finding]:
     out = []
-    web = "\n".join(c for _, c in iter_text_files(repo, JS_EXTS | HTML_EXTS | CSS_EXTS))
+    # Usage is searched in every file, excluded ones too: tests use the dev dependencies.
+    web = "\n".join(c for _, c in iter_text_files(repo, JS_EXTS | HTML_EXTS | CSS_EXTS, include_excluded=True))
     scripts = ""
     for f in repo.files:
         if PurePosixPath(f.path).name == "package.json":
@@ -790,7 +798,7 @@ def scan_unused_deps(repo: Repo) -> list[Finding]:
                       f"npm uninstall {dep}"))
     imported: set[str] = set()
     strings: set[str] = set()
-    for _, content in iter_text_files(repo, {".py"}):
+    for _, content in iter_text_files(repo, {".py"}, include_excluded=True):
         for m in re.finditer(r"^\s*(?:import\s+([\w.]+(?:\s*,\s*[\w.]+)*)|from\s+([\w.]+)\s+import)", content, re.M):
             for name in (m[1] or m[2]).split(","):
                 parts = name.strip().lower().split(".")
@@ -800,7 +808,7 @@ def scan_unused_deps(repo: Repo) -> list[Finding]:
         if req.lower() in PY_TOOLS:
             continue
         names = import_names(req)
-        if names & imported or names & strings:
+        if names & imported or names & strings or IMPLIED_BY.get(req.lower(), set()) & imported:
             continue
         text = repo.read_text(f.path).splitlines()[n - 1]
         weight = HEAVY_LIBS[req.lower()].weight + " (approximation)" if req.lower() in HEAVY_LIBS else \
@@ -925,10 +933,11 @@ _JS_REQUEST = re.compile(r"\bfetch\s*\(|\baxios(?:\.\w+)?\s*\(|\$\.(?:ajax|get|p
                          r"|\.(?:findOne|findById|findMany|findUnique)\s*\(")
 _PY_REQUEST = re.compile(r"\.(?:execute|executemany|query)\s*\(|\b(?:requests|httpx|session|client)\.(?:get|post|put|"
                          r"patch|delete|request)\s*\(|\.objects\.(?:get|filter|all|exclude)\s*\(|\burlopen\s*\("
-                         r"|\.find(?:_one)?\s*\(")
+                         r"|\.find(?:_one)?\s*\(\s*(?:\{|\))"
+                         r"|\b(?:db|mongo|collection|coll|\w+_collection)\b[\w.]*\.find(?:_one)?\s*\(")
 _LOOP_COST = re.compile(r"\.(?:querySelector(?:All)?|getElementById|getElementsBy\w+)\s*\(|\.(?:offset(?:Height|Width|"
                         r"Top|Left)|client(?:Height|Width)|scroll(?:Height|Top))\b|getBoundingClientRect\s*\(|"
-                        r"getComputedStyle\s*\(|JSON\.(?:parse|stringify)\s*\(|new\s+RegExp\s*\(|\bre\.compile\s*\(|"
+                        r"getComputedStyle\s*\(|JSON\.(?:parse|stringify)\s*\(|new\s+RegExp\s*\(|"
                         r"\bjson\.loads?\s*\(|(?<![\w.])open\s*\(|readFileSync\s*\(|\.read_text\s*\(|\bfs\.readFile\s*\(")
 _SERVER_JS = re.compile(r"(?:require\(\s*|from\s+)[\"'](?:express|koa|fastify|@hapi/hapi|http|pg|mysql2?|mongoose|"
                         r"sequelize|@prisma/client|knex|sqlite3|better-sqlite3)[\"']")
@@ -941,11 +950,68 @@ def _is_server(f: RepoFile, content: str) -> bool:
     return bool(_SERVER_JS.search(content)) or bool(parts & {"server", "api", "backend", "routes", "controllers"})
 
 
+_RETRY = re.compile(r"\b(?:attempts?|retr(?:y|ies)|tries|tentatives?|essais?)\b", re.I)
+_SLEEP = re.compile(r"\b(?:time\.)?sleep\s*\(|\bsetTimeout\s*\(|\bdelay\s*\(|\bbackoff\b", re.I)
+# Parsing and file reads: costly only if the same work is repeated, i.e. if their subject does not
+# change from one iteration to the next (a regex built from the item, the item's own file: needed).
+_PER_ITEM_OPS = re.compile(r"JSON\.parse|new\s+RegExp|re\.compile|json\.loads?|open|readFileSync|read_text|"
+                           r"fs\.readFile")
+
+
+def _in_iterable(before: str) -> bool:
+    """In a comprehension, is this position in the iterable ('for x in <here>'), evaluated once?"""
+    m = re.search(r"\bfor\b.+?\bin\b", before, re.S)
+    return bool(m) and not re.search(r"\bif\b", before[m.end():])
+
+
+def _is_retry(code: str, loop: Loop) -> bool:
+    """A retry loop (for attempt in range(3), while True + sleep): repeated on failure, not per item."""
+    lines = code.splitlines()
+    head = lines[loop.line - 1] if loop.line <= len(lines) else ""
+    body = code[loop.start:loop.end]
+    return bool(_RETRY.search(head)) or (bool(_SLEEP.search(body)) and bool(_RETRY.search(body)))
+
+
+def _loop_names(code: str, loop: Loop, python: bool) -> set[str]:
+    """Names that change at each iteration: the loop variables and what the body assigns."""
+    head_start = code.rfind("\n", 0, max(loop.start - 1, 0)) + 1
+    head = code[head_start:loop.start + 200] if not python else code[head_start:loop.start]
+    body = code[loop.start:loop.end]
+    names: set[str] = set()
+    if python:
+        for target in re.findall(r"\bfor\s+(.+?)\s+in\b", head + "\n" + body):   # nested loops too
+            names |= set(re.findall(r"[A-Za-z_]\w*", target))
+        names |= set(re.findall(r"^\s*([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*[+\-*/]?=(?!=)", body, re.M))
+        names |= set(re.findall(r"\bas\s+([A-Za-z_]\w*)", body))
+    else:
+        both = head + "\n" + body   # this loop and the nested ones
+        for target in re.findall(r"\bfor\s*\(\s*(?:const|let|var)?\s*([^;]+?)\s+(?:of|in)\b", both) \
+                + re.findall(r"\bfor\s*\(\s*(?:const|let|var)?\s*([\w$]+)\s*=", both) \
+                + [a or b or c for a, b, c in re.findall(
+                    r"function\s*\(([^)]*)\)|\(([^()]*)\)\s*=>|([\w$]+)\s*=>", both)]:
+            names |= set(re.findall(r"[A-Za-z_$][\w$]*", target))
+        names |= set(re.findall(r"\b(?:const|let|var)\s+([\w$]+)\s*=", body))
+    return names - {"const", "let", "var", "in", "of"}
+
+
+def _same_each_time(content: str, code: str, loop: Loop, op_end: int, op: str, python: bool) -> bool:
+    """Does this parsing or file read work on the same subject at every iteration?"""
+    names = _loop_names(code, loop, python)
+    paren = code.find("(", op_end - 1)
+    subject = call_args(content, paren)[:1] if paren >= 0 else []
+    if op == "read_text":   # path.read_text(): the subject is the receiver
+        line_start = content.rfind("\n", 0, op_end) + 1
+        subject = [content[line_start:op_end]]
+    text = " ".join(subject)
+    return bool(text) and not any(re.search(r"(?<![\w$])" + re.escape(n) + r"(?![\w$])", text) for n in names)
+
+
 def scan_loops(repo: Repo) -> list[Finding]:
     out = []
     for f, content in iter_text_files(repo, JS_EXTS | SERVER_EXTS):
         python = f.ext == ".py"
-        loops = find_loops(content, python)
+        content, code = code_views(content, f.ext)   # no comments; strings blanked in `code`
+        loops = find_loops(code, python)
         if not loops:
             continue
         lines = content.splitlines()
@@ -954,8 +1020,9 @@ def scan_loops(repo: Repo) -> list[Finding]:
         seen_req: set[int] = set()
         costs: dict[int, tuple[str, Loop, str]] = {}     # line -> (severity, loop, operation): worst one kept
         for loop in sorted(loops, key=lambda lp: lp.start):
-            body = content[loop.start:loop.end]
-            for m in request_rx.finditer(body):
+            body = code[loop.start:loop.end]
+            retry = _is_retry(code, loop)
+            for m in (() if retry else request_rx.finditer(body)):
                 n = line_of(content, loop.start + m.start())
                 if n in seen_req or lines[n - 1].lstrip().startswith(("#", "//", "*")):
                     continue
@@ -979,6 +1046,11 @@ def scan_loops(repo: Repo) -> list[Finding]:
                 n = line_of(content, loop.start + m.start())
                 if n in seen_req or lines[n - 1].lstrip().startswith(("#", "//", "*")):
                     continue
+                op = _PER_ITEM_OPS.search(m[0])
+                if op and not _same_each_time(content, code, loop, loop.start + m.end(), op[0], python):
+                    continue   # parses or reads the current item: needed at each iteration
+                if python and code[loop.start] in "([{" and _in_iterable(body[:m.start()]):
+                    continue   # [x for x in json.loads(…)]: the source is evaluated once
                 severity = "major" if loop.nested else "minor"
                 if n not in costs or _RANK[severity] > _RANK[costs[n][0]]:
                     costs[n] = (severity, loop, m[0].strip(".( "))
@@ -1020,8 +1092,9 @@ def _function_body(content: str, name: str) -> tuple[int, int] | None:
 def scan_polling(repo: Repo) -> list[Finding]:
     out = []
     for f, content in iter_text_files(repo, JS_EXTS | HTML_EXTS):
+        content, code = code_views(content, f.ext)
         lines = content.splitlines()
-        for m in re.finditer(r"\b(setInterval|setTimeout)\s*(\()", content):
+        for m in re.finditer(r"\b(setInterval|setTimeout)\s*(\()", code):
             args = call_args(content, m.start(2))
             if len(args) < 2:
                 continue
@@ -1061,15 +1134,24 @@ _ROUTE = re.compile(r"@\w+\.(?:route|get|post|put|patch|delete)\(|\b(?:app|route
 def scan_data(repo: Repo) -> list[Finding]:
     out = []
     for f, content in iter_text_files(repo, JS_EXTS | SERVER_EXTS):
+        original = content
+        content, code = code_views(content, f.ext)
         lines = content.splitlines()
-        route = bool(_ROUTE.search(content))
+        route = bool(_ROUTE.search(code))
         hits: dict[int, list[str]] = {}
-        for n, text in find_lines(content, re.compile(r"\bSELECT\s+\*", re.I)):
-            hits.setdefault(n, []).append("SELECT * lit toutes les colonnes, même celles qui ne sont pas utilisées")
-        for n, text in find_lines(content, re.compile(r"\.fetchall\s*\(|\.all\s*\(\s*\)")):
+        for m in re.finditer(r"\bSELECT\s+\*\s+FROM\b", content, re.I):   # a query, not "SELECT * lit…"
+            literal = string_at(original, f.ext, m.start())
+            if literal and re.search(r"\(\s*\\[\"']\s*SELECT\s+\*", literal, re.I):
+                continue   # SQL quoted inside a text (a fix example, documentation), not a query
+            n = line_of(content, m.start())
+            if "SELECT" not in " ".join(hits.get(n, [])):
+                hits.setdefault(n, []).append("SELECT * lit toutes les colonnes, même celles qui ne sont pas utilisées")
+        for n, _ in find_lines(code, re.compile(r"\.fetchall\s*\(|\.all\s*\(\s*\)")):
+            text = lines[n - 1]
             if not re.search(r"\b(?:LIMIT|OFFSET|FETCH\s+FIRST|TOP\s+\d|paginate)\b", text, re.I):
                 hits.setdefault(n, []).append("la liste est renvoyée entière, sans LIMIT ni pagination")
-        for n, text in find_lines(content, re.compile(r"\.find\(\s*(?:\{\s*\})?\s*\)")):
+        for n, _ in find_lines(code, re.compile(r"\.find\(\s*(?:\{\s*\})?\s*\)")):
+            text = lines[n - 1]
             if f.ext in JS_EXTS and not re.search(r"\[\]|\.find\(\s*\)\s*;?\s*$", text) or "{}" in text:
                 hits.setdefault(n, []).append("find({}) sans filtre charge toute la collection")
         for n, reasons in sorted(hits.items()):
@@ -1140,7 +1222,9 @@ def scan_debug(repo: Repo) -> list[Finding]:
         if not _is_app_code(f, content):
             continue
         rx = re.compile(r"^\s*print\s*\(" if f.ext == ".py" else r"\bconsole\.(?:log|debug)\s*\(", re.M)
-        found = [(n, t) for n, t in find_lines(content, rx) if not t.lstrip().startswith(("#", "//", "*"))]
+        content, code = code_views(content, f.ext)
+        lines = content.splitlines()
+        found = [(n, lines[n - 1]) for n, _ in find_lines(code, rx)]
         if not found:
             continue
         n, text = found[0]

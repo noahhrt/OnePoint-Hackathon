@@ -87,10 +87,16 @@ def _compact_candidates(cands, limit: int = 40) -> str:
 
 def _overview_text(repo: Repo, overview: dict) -> str:
     exts = ", ".join(f"{k} ({v})" for k, v in overview["extensions"].items())
-    return (f"Repository: {overview['files']} files, {human_size(overview['bytes'])}.\n"
+    text = (f"Repository: {overview['files']} files, {human_size(overview['bytes'])}.\n"
             f"File types: {exts}.\n"
             f"Manifests: {', '.join(overview['manifests']) or 'none'}.\n"
             f"Top level: {', '.join(overview['top_level'])}.")
+    groups = (overview.get("excluded") or {}).get("groups")
+    if groups:
+        text += (f"\nExcluded from the audit (tests, fixtures, examples, often wrong on purpose): "
+                 f"{', '.join(groups)}. Do not audit them: they are not in list_files or search_code, and "
+                 "findings in them are refused. Spend your steps on the application code.")
+    return text
 
 
 def _readable(text: str) -> str:
@@ -111,6 +117,44 @@ class AxisAgent:
         self.emit = emit  # callback(Event)
         self.reported = 0
         self.dismissed = 0
+
+    # --- final answer check ---------------------------------------------------------------
+    _DISMISS_WORDS = re.compile(r"écart|dismiss|rejet|retir|faux positif|false positive|removed|discard", re.I)
+    _NEGATION = re.compile(r"\b(?:pas|not|no|aucun|none|n'ai|ne)\b", re.I)
+
+    def claimed_dismissals(self, text: str) -> list[str]:
+        """Candidate ids the answer says were dismissed but are still in the report."""
+        prefix = next((c.id[0] for c in self.store.candidates.values() if c.finding.axis == self.axis), None)
+        if prefix is None:
+            return []
+        claimed: list[str] = []
+        for sentence in re.split(r"(?<=[.;!?])\s+|\n", text):
+            if not self._DISMISS_WORDS.search(sentence) or self._NEGATION.search(sentence):
+                continue
+            for a, b in re.findall(rf"\b{prefix}(\d+)\s*(?:[-–—]|à|to)\s*{prefix}?(\d+)\b", sentence):
+                claimed += [f"{prefix}{k}" for k in range(int(a), int(b) + 1)] if int(b) - int(a) < 50 else []
+            claimed += re.findall(rf"\b{prefix}\d+\b", sentence)
+        false = []
+        for cid in dict.fromkeys(claimed):
+            cand = self.store.candidates.get(cid)
+            if cand is not None and cand.finding.axis == self.axis and not cand.dismissed:
+                false.append(cid)
+        return false
+
+    def check_answer(self, text: str, steps: list, left: int) -> str | None:
+        """Refuse an answer that ends the audit before any check, or that claims dismissals not made."""
+        false = self.claimed_dismissals(text)
+        if false:
+            return (f"Error: your answer says you dismissed {', '.join(false)}, but you did not call "
+                    "dismiss_candidate for them: they are still in the report. Dismiss them now (one call: "
+                    f"'{', '.join(false)}: reason'), or remove that claim from your answer.")
+        worked = sum(1 for st in steps if not st.failed and not st.is_answer)
+        cands = [c for c in self.store.candidates.values() if c.finding.axis == self.axis]
+        if worked < 3 and left > 3 and cands:
+            return (f"Error: you have only made {worked} check(s) and {len(cands)} candidates are waiting, with "
+                    f"{left} steps left. Read the flagged files, dismiss the false positives and look for what "
+                    "the rules miss before answering.")
+        return None
 
     def tools(self) -> list[Tool]:
         return repo_tools(self.repo) + [
@@ -165,6 +209,9 @@ class AxisAgent:
             return "Error: input must be a JSON object."
         path = clean_path(str(data.get("file") or "")) or None
         line = data.get("line")
+        if path and self.repo.is_excluded(path):
+            return (f"Error: '{path}' is excluded from the audit (tests, fixtures, examples). Report problems "
+                    "in the application code only.")
         if path:
             try:
                 target = self.repo.resolve(path)
@@ -230,8 +277,13 @@ class Auditor:
 
     def run(self) -> Iterator[Event]:
         started = time.time()
+        excluded = self.repo.exclude(self.config.exclusions())
         overview = self.repo.overview()
-        yield Event("phase", {"phase": "explore", "message": f"Exploration : {overview['files']} fichiers"})
+        message = f"Exploration : {overview['files']} fichiers"
+        if excluded:
+            message += (f" ({len(excluded)} exclus : "
+                        + ", ".join(overview["excluded"]["groups"]) + ")")
+        yield Event("phase", {"phase": "explore", "message": message})
         yield Event("overview", {"overview": overview})
         if self.llm_ok:
             if self.client is None:
@@ -277,7 +329,7 @@ class Auditor:
     def _run_agent(self, axis: str, context: str, cands) -> Iterator[Event]:
         agent = AxisAgent(axis, self.repo, self.store, self._emit)
         loop = ReactLoop(self.client, agent.tools(), max_steps=self.config.max_steps,
-                         max_observation_chars=self.config.max_observation_chars)
+                         max_observation_chars=self.config.max_observation_chars, answer_check=agent.check_answer)
         task = (f"You have {self.config.max_steps} steps.\n\n"
                 f"{context}\n\nScanner candidates for your axis ({len(cands)}):\n{_compact_candidates(cands)}\n\n"
                 "Begin the audit.")
@@ -290,6 +342,10 @@ class Auditor:
             yield from self._drain()
             if loop.answered:
                 self.notes[axis] = loop.steps[-1].input
+                false = agent.claimed_dismissals(self.notes[axis])
+                if false:   # still wrong after the refusals: say so rather than repeat it
+                    self.notes[axis] += (f" (À vérifier : l'agent dit avoir écarté {', '.join(false)}, mais ces "
+                                         "alertes sont restées dans le rapport.)")
             elif loop.stuck:
                 self.notes[axis] = "Agent arrêté : il répétait la même action en boucle."
             else:

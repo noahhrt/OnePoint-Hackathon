@@ -57,6 +57,15 @@ def _cell(text: str | None) -> str:
     return (text or "").replace("|", "\\|").replace("\n", " ")
 
 
+def _excluded_line(overview: dict) -> list[str]:
+    ex = overview.get("excluded") or {}
+    if not ex.get("files"):
+        return []
+    groups = ", ".join(f"`{g}` ({n})" for g, n in ex.get("groups", {}).items())
+    return ["", f"*{ex['files']} fichier(s) exclu(s) de l'audit (tests, fixtures, exemples) : {groups}. "
+                "Pour les auditer aussi : `--all-files`, ou `\"default_exclude\": false` dans auditor.json.*"]
+
+
 def to_markdown(report: dict) -> str:
     c = report["counts"]
     out = [
@@ -67,6 +76,7 @@ def to_markdown(report: dict) -> str:
         "",
         f"**{sum(c.values())} problèmes** : {c['critical']} critiques, {c['major']} majeurs, {c['minor']} mineurs "
         f"— {report['overview']['files']} fichiers analysés ({human_size(report['overview']['bytes'])}).",
+        *_excluded_line(report["overview"]),
         "",
         "## Synthèse",
         "",

@@ -90,7 +90,15 @@ python3 -m auditor https://github.com/org/projet --provider openai --model gpt-5
 python3 -m auditor samples/demo-shop --provider copilot              # jeton dans COPILOT_GITHUB_TOKEN
 python3 -m auditor samples/demo-shop --provider ollama               # modèle local, sans clé
 python3 -m auditor samples/demo-shop --no-llm                # sans agent : résultats des scan() seuls
+python3 -m auditor . --exclude legacy/ --exclude "*.gen.js"   # exclure d'autres dossiers ou fichiers
+python3 -m auditor . --all-files                             # auditer aussi les tests et les exemples
 ```
+
+**Fichiers exclus par défaut** : les tests, fixtures et exemples (`tests/`, `test/`, `__tests__/`, `spec/`,
+`fixtures/`, `__mocks__/`, `e2e/`, `samples/`, `examples/`, `test_*.py`, `*.test.*`, `*.spec.*`…). Ils sont
+souvent faux exprès (une démo vulnérable, le test d'une règle) et noieraient les vrais problèmes de
+l'application. Le rapport indique combien de fichiers ont été exclus et où. Un dépôt fait uniquement
+d'exemples est audité en entier.
 
 Modèles par défaut : `claude-sonnet-5-5`, `gpt-5.4-mini`, `gemini-3.5-flash`, `auto` pour Copilot, `qwen2.5:7b` en local (modifiables dans
 `auditor/llm/__init__.py`).
@@ -117,7 +125,9 @@ superficiel et sans hooks, et tout est supprimé à la fin de l'audit.
 Copier `auditor.example.json` en `auditor.json`. Clés : `provider` (`anthropic`, `openai`, `gemini`, `copilot`, `ollama`), `model`,
 `ollama_host` (défaut `http://localhost:11434`), `num_ctx` (contexte du modèle local),
 `timeout`, `temperature` (absente : valeur par défaut du fournisseur), `max_tokens`, `max_steps` (étapes par agent,
-25 par défaut ; le nombre est rappelé à l'agent au début de sa tâche), `max_observation_chars`, `axes`, `llm`.
+25 par défaut ; le nombre est rappelé à l'agent au début de sa tâche), `max_observation_chars`, `axes`, `llm`,
+`exclude` (motifs à exclure en plus : `"legacy/"` pour un dossier, `"*.gen.js"` pour des fichiers) et
+`default_exclude` (`false` pour auditer aussi les tests et les exemples).
 **La clé API n'y est jamais acceptée.**
 
 Modèle local : `num_ctx` vaut 32768 par défaut, car avec 25 étapes les observations (extraits de fichiers, résultats de

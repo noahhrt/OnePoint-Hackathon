@@ -40,6 +40,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-llm", action="store_true", help="sans agent (scanners des axes seuls)")
     p.add_argument("--axes", help="axes à auditer, ex. security,green")
     p.add_argument("--max-steps", type=int, help="étapes maximum par agent")
+    p.add_argument("--exclude", action="append", metavar="MOTIF",
+                   help="exclure de l'audit, en plus des tests et exemples : 'legacy/' (dossier), '*.gen.js' "
+                        "(fichiers) ; répétable")
+    p.add_argument("--all-files", action="store_true",
+                   help="auditer aussi les tests, fixtures et exemples (exclus par défaut)")
     p.add_argument("-o", "--output", type=Path, default=Path("audit-report.md"), help="rapport Markdown")
     p.add_argument("--json", type=Path, help="écrire aussi le rapport JSON")
     p.add_argument("-q", "--quiet", action="store_true", help="ne pas afficher les étapes des agents")
@@ -52,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Erreur de configuration : {e}", file=sys.stderr)
         return 2
     config.llm = config.llm and not args.no_llm
+    config.exclude = [*config.exclude, *(args.exclude or [])]
+    config.default_exclude = config.default_exclude and not args.all_files
     bad = [a for a in config.axes if a not in AXES]
     if bad:
         print(f"Axe(s) inconnu(s) : {', '.join(bad)} (choix : {', '.join(AXES)})", file=sys.stderr)

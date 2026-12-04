@@ -21,7 +21,7 @@ import json
 import re
 from pathlib import PurePosixPath
 
-from auditor.axes._common import call_args, find_lines, iter_text_files, make_finding
+from auditor.axes._common import call_args, code_views, find_lines, iter_text_files, make_finding
 from auditor.findings import Finding
 from auditor.repo import Repo, RepoFile
 
@@ -214,6 +214,7 @@ SQLI_PATTERNS = [
 def scan_sqli(repo: Repo) -> list[Finding]:
     out, seen = [], set()
     for f, content in iter_text_files(repo, CODE_EXTS):
+        content = code_views(content, f.ext)[0]   # comments and docstrings don't count
         for rx in SQLI_PATTERNS:
             for n, text in find_lines(content, rx):
                 if (f.path, n) in seen:
@@ -239,6 +240,7 @@ _EVAL = re.compile(r"(?<![\w.$])(?:eval|exec)\s*(\()(?!\s*\))")
 def scan_cmdi(repo: Repo) -> list[Finding]:
     out, seen = [], set()
     for f, content in iter_text_files(repo, CODE_EXTS):
+        content, code = code_views(content, f.ext)   # calls are searched in code, not in strings
         checks = []
         if f.ext == ".py":
             checks += [(_PY_CMD, "Commande système lancée via le shell"),
@@ -251,7 +253,7 @@ def scan_cmdi(repo: Repo) -> list[Finding]:
                 checks.append((re.compile(r"(?<![\w.$])eval\s*(\()(?!\s*\))"), "eval sur une valeur dynamique"))
         lines = content.splitlines()
         for rx, title in checks:
-            for m in rx.finditer(content):
+            for m in rx.finditer(code):
                 n = content.count("\n", 0, m.start()) + 1
                 if (f.path, n) in seen or lines[n - 1].lstrip().startswith(("#", "//", "*")):
                     continue
@@ -309,6 +311,7 @@ def scan_xss(repo: Repo) -> list[Finding]:
             out.append(_f("SEC-XSS", "critical", title, f, n, text, desc, fix))
 
     for f, content in iter_text_files(repo, WEB_EXTS):
+        content = code_views(content, f.ext)[0]   # comments and docstrings don't count
         lines = content.splitlines()
         if f.ext != ".py":
             for rx, title in _DOM_SINKS:
@@ -346,6 +349,7 @@ DEBUG_CHECKS = [
 def scan_debug(repo: Repo) -> list[Finding]:
     out = []
     for f, content in iter_text_files(repo):
+        content = code_views(content, f.ext)[0]   # comments and docstrings don't count
         if f.ext not in CODE_EXTS | CONFIG_EXTS and not _is_env_file(f):
             continue
         hits: dict[int, list[str]] = {}
@@ -382,6 +386,7 @@ _REQUEST_API = re.compile(r"\bfetch\s*\(|\baxios\b|XMLHttpRequest|\$\.(?:ajax|ge
 def scan_http(repo: Repo) -> list[Finding]:
     out = []
     for f, content in iter_text_files(repo, CODE_EXTS):
+        content = code_views(content, f.ext)[0]   # comments and docstrings don't count
         if not _REQUEST_API.search(content):
             continue
         for n, text in find_lines(content, _HTTP_URL):
@@ -404,6 +409,7 @@ _SENSITIVE = re.compile(r"token|secret|session|\bsid\b|passw|pwd|nonce|salt|otp|
 def scan_random(repo: Repo) -> list[Finding]:
     out = []
     for f, content in iter_text_files(repo, CODE_EXTS):
+        content = code_views(content, f.ext)[0]   # comments and docstrings don't count
         lines = content.splitlines()
         for n, text in find_lines(content, _WEAK_RANDOM):
             context = [text] + [l for l in lines[max(0, n - 4):n - 1] if re.search(r"\b(?:def|function)\b", l)]

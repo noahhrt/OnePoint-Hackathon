@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from auditor.react.tools import Tool
 
 ANSWER = "answer"  # the action that ends the loop
 MAX_REPEATS = 3    # the same call this many times in a row ends the loop (small models get stuck)
+MAX_REFUSALS = 2   # final answers the answer_check may refuse; the next one is accepted
 
 STEP_RULES = """\
 Work step by step. Reply with ONE JSON object per step:
@@ -91,8 +92,12 @@ def _truncate(text: str, limit: int) -> str:
 
 
 class ReactLoop:
-    def __init__(self, client, tools: list[Tool], *, max_steps: int = 15, max_observation_chars: int = 3500):
+    def __init__(self, client, tools: list[Tool], *, max_steps: int = 15, max_observation_chars: int = 3500,
+                 answer_check: Callable[[str, list[Step], int], str | None] | None = None):
+        """answer_check(answer, steps so far, steps left): a reason to refuse the final answer
+        (it becomes the observation and the agent goes on), or None to accept it."""
         self.client = client  # an auditor.llm.LLMClient (any provider)
+        self.answer_check = answer_check
         self.tools = {t.name: t for t in tools}
         self.max_steps = max_steps
         self.max_observation_chars = max_observation_chars
@@ -146,9 +151,19 @@ class ReactLoop:
         messages = [{"role": "system", "content": f"{system}\n\n{tool_listing(tools)}"},
                     {"role": "user", "content": task}]
         seen: dict[tuple[str, str], int] = {}
-        previous, repeats = None, 0
+        previous, repeats, refusals = None, 0, 0
         for number in range(1, self.max_steps + 1):
             step = self._next_step(messages, fmt)
+            problem = None
+            if step["action"] == ANSWER and self.answer_check and refusals < MAX_REFUSALS:
+                problem = self.answer_check(step["input"], self.steps, self.max_steps - number)
+            if problem:
+                refusals += 1
+                done = Step(number, step["thought"], ANSWER, step["input"], problem, True)
+                self.steps.append(done)
+                yield done
+                messages.append({"role": "user", "content": f"Observation: {problem}"})
+                continue
             if step["action"] == ANSWER:
                 done = Step(number, step["thought"], ANSWER, step["input"])
                 self.steps.append(done)

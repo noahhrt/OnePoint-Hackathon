@@ -6,6 +6,7 @@ caps the number of files and the total size.
 """
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import shutil
@@ -30,6 +31,13 @@ TEXT_EXTENSIONS = {
 }
 TEXT_NAMES = {"dockerfile", "makefile", "procfile", ".env", ".htaccess", "nginx.conf",
               ".npmrc", ".gitignore", ".dockerignore", "gemfile", "requirements.txt"}
+# Not audited by default: tests, fixtures and examples are often wrong on purpose (a vulnerable demo,
+# a test of the rule itself), and they would bury the application's real problems.
+DEFAULT_EXCLUDE = (
+    "tests/", "test/", "__tests__/", "spec/", "specs/", "fixtures/", "__fixtures__/", "__mocks__/", "testdata/",
+    "e2e/", "cypress/", "samples/", "examples/", "example/",
+    "test_*.py", "*_test.py", "conftest.py", "*.test.*", "*.spec.*", "*_test.go",
+)
 MAX_TEXT_BYTES = 1_000_000  # files bigger than this aren't read as text
 
 MAX_ZIP_FILES = 20_000
@@ -107,10 +115,31 @@ class RepoFile:
     ext: str
 
 
+def excluded_by(path: str, patterns) -> str | None:
+    """The group a path is excluded by ('samples/', 'tests/unit/', '*.test.*'), or None.
+
+    'name/' excludes a directory with that name at any depth ('a/b/' a path prefix); other
+    patterns are shell globs on the file name, or on the whole path if they contain a '/'."""
+    parts = path.split("/")
+    for pattern in patterns:
+        if pattern.endswith("/"):
+            name = pattern.strip("/")
+            if "/" in name:
+                if path.startswith(name + "/"):
+                    return name + "/"
+            elif name in parts[:-1]:
+                return "/".join(parts[:parts.index(name) + 1]) + "/"
+        elif fnmatch.fnmatch(path if "/" in pattern else parts[-1], pattern):
+            return pattern
+    return None
+
+
 @dataclass
 class Repo:
     root: Path
     files: list[RepoFile] = field(default_factory=list)
+    excluded: list[RepoFile] = field(default_factory=list)       # left out of the audit (exclude())
+    excluded_groups: dict[str, int] = field(default_factory=dict)  # 'samples/' -> number of files
 
     @classmethod
     def load(cls, root: Path) -> "Repo":
@@ -142,6 +171,29 @@ class Repo:
             raise RepoError(f"'{rel}' est en dehors du dépôt.")
         return target
 
+    def exclude(self, patterns) -> list[RepoFile]:
+        """Leave the matching files out of the audit (scanners, list_files, search_code).
+
+        If every file would go (the repository *is* an example), nothing is excluded."""
+        keep, out, groups = [], [], {}
+        for f in self.files:
+            group = excluded_by(f.path, patterns)
+            if group:
+                out.append(f)
+                groups[group] = groups.get(group, 0) + 1
+            else:
+                keep.append(f)
+        if not out or not keep:
+            return []
+        self.files, self.excluded = keep, self.excluded + out
+        for g, n in groups.items():
+            self.excluded_groups[g] = self.excluded_groups.get(g, 0) + n
+        return out
+
+    def is_excluded(self, rel: str) -> bool:
+        rel = clean_path(rel)
+        return any(f.path == rel for f in self.excluded)
+
     def is_text(self, f: RepoFile) -> bool:
         name = PurePosixPath(f.path).name.lower()
         return f.size <= MAX_TEXT_BYTES and (f.ext in TEXT_EXTENSIONS or name in TEXT_NAMES
@@ -150,9 +202,10 @@ class Repo:
     def read_text(self, rel: str) -> str:
         return self.resolve(rel).read_text(encoding="utf-8", errors="replace")
 
-    def text_files(self, extensions: set[str] | None = None):
-        """Yield (RepoFile, content) for readable text files, optionally filtered by extension."""
-        for f in self.files:
+    def text_files(self, extensions: set[str] | None = None, include_excluded: bool = False):
+        """Yield (RepoFile, content) for readable text files, optionally filtered by extension.
+        include_excluded: the excluded files too (to know what the tests import, for instance)."""
+        for f in (self.files + self.excluded if include_excluded else self.files):
             if not self.is_text(f) or (extensions is not None and f.ext not in extensions):
                 continue
             if f.path.endswith((".min.js", ".min.css")) or f.path.endswith(("package-lock.json", "yarn.lock", "pnpm-lock.yaml")):
@@ -179,6 +232,8 @@ class Repo:
             "extensions": dict(exts.most_common(12)),
             "manifests": manifests,
             "top_level": sorted({f.path.split("/")[0] + ("/" if "/" in f.path else "") for f in self.files})[:40],
+            "excluded": {"files": len(self.excluded),
+                         "groups": dict(sorted(self.excluded_groups.items(), key=lambda kv: -kv[1])[:12])},
         }
 
 

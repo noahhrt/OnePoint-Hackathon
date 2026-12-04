@@ -43,7 +43,9 @@ dismiss it because the image "could be decorative": keep it, with alt="" as the 
 - form fields without a label (a placeholder or a title is not a label), personal fields \
 (email, phone, name, address) without autocomplete;
 - incoherent heading structure (skipped levels, several or no h1, empty headings);
-- insufficient colour contrast (4.5:1, 3:1 for large text) in CSS files and inline styles;
+- insufficient colour contrast (4.5:1, 3:1 for large text) in CSS files and inline styles; a \
+candidate titled "Contraste à vérifier" assumed the page background: find where the class is \
+used (search_code) and dismiss it if its container's background makes it pass;
 - keyboard traps and dead ends: onclick on div/span/li, links without href or with href="#", \
 outline removed on focus, positive tabindex, aria-hidden on a focusable element;
 - buttons and links without an accessible name (icon-only) or with a vague label alone \
@@ -322,6 +324,7 @@ class CssContext:
     variables: dict[str, str] = field(default_factory=dict)
     body_bg: RGB = WHITE
     focus_visible: bool = False   # some :focus-visible rule draws an indicator
+    documents: list = field(default_factory=list)   # HTML roots: where each class is really used
 
 
 def resolve_vars(value: str, variables: dict[str, str]) -> str | None:
@@ -422,11 +425,82 @@ def build_context(rules: list[Rule]) -> CssContext:
 
 
 _FOCUSABLE_SELECTOR = re.compile(r"^(?:\*|a|button|input|select|textarea|summary|\[tabindex[^\]]*\])$")
+# Containers that only get the focus from a script (tabindex="-1", after a route change): hiding
+# their outline is the usual practice, the keyboard user does not tab to them.
+_NOT_TABBABLE = {"main", "section", "article", "aside", "header", "footer", "nav", "body", "html", "form",
+                 "fieldset", "h1", "h2", "h3", "h4", "h5", "h6", "p", "ul", "ol", "li", "table", "dialog"}
+
+
+def _subject(selector: str) -> str:
+    """The last compound of a selector, pseudo-classes removed: 'nav .menu a:focus' -> 'a'."""
+    last = re.split(r"[\s>+~]+", selector.strip())[-1]
+    return re.sub(r"::?[\w-]+(?:\([^)]*\))?", "", last)
+
+
+def _containers(rules: list["Rule"], ctx: "CssContext") -> list[tuple[str, RGB]]:
+    """(selector, background) of the rules that paint a background, body and html excepted."""
+    out = []
+    for r in rules:
+        parts = {p.strip() for p in r.selector.split(",")}
+        bg = background_of(r.decls, ctx)
+        if isinstance(bg, tuple) and not parts & {"body", "html", ":root"}:
+            out.append((r.selector, bg))
+    return out
+
+
+def _matches(node: "Node", compound: str) -> bool:
+    """Does an element match a simple compound selector ('p', '.a.b', 'header#top.x')?"""
+    compound = re.sub(r"::?[\w-]+(?:\([^)]*\))?", "", compound.strip())
+    if not compound or "[" in compound or compound == "*":
+        return False
+    m = re.match(r"([a-zA-Z][\w-]*)?((?:[.#][\w-]+)*)$", compound)
+    if not m:
+        return False
+    tag, rest = m[1], m[2]
+    if tag and node.tag != tag.lower():
+        return False
+    classes = set((node.get("class") or "").split())
+    for kind, name in re.findall(r"([.#])([\w-]+)", rest):
+        if (kind == "." and name not in classes) or (kind == "#" and node.get("id") != name):
+            return False
+    return bool(tag or rest)
+
+
+def _placed_background(selector: str, containers: list[tuple[str, RGB]], ctx: "CssContext"):
+    """Background behind the elements this rule styles, read in the HTML pages: the nearest
+    ancestor painted by a container rule, else the page. None if no page uses the selector."""
+    subject = _subject(selector)
+    found = []
+    for root in ctx.documents:
+        for node in root.iter():
+            if not _matches(node, subject):
+                continue
+            bg = ctx.body_bg
+            for ancestor in node.ancestors():
+                hit = next((cbg for sel, cbg in containers
+                            if any(_matches(ancestor, part) for part in sel.split(","))), None)
+                if hit is not None:
+                    bg = hit
+                    break
+            found.append(bg)
+    return found or None
+
+
+def _ancestor_background(selector: str, containers: list[tuple[str, RGB]]):
+    """'.topbar .brand': the background of the .topbar rule, if there is one."""
+    compounds = re.split(r"[\s>+~]+", selector.strip())[:-1]
+    for compound in reversed(compounds):
+        for sel, bg in containers:
+            if compound in {p.strip() for p in sel.split(",")}:
+                return bg, sel
+    return None
 
 
 def check_css(f: RepoFile, content: str, rules: list[Rule], ctx: CssContext) -> list[Finding]:
     lines = content.splitlines()
     out: list[Finding] = []
+    containers = _containers(rules, ctx)
+    hexa = lambda c: "#%02x%02x%02x" % c  # noqa: E731
     for r in rules:
         # A11Y-CONTRAST
         color = r.last("color")
@@ -437,8 +511,29 @@ def check_css(f: RepoFile, content: str, rules: list[Rule], ctx: CssContext) -> 
                 size = r.last("font-size")
                 large = is_large_text(font_size_px(size.value if size else None),
                                       is_bold(r.last("font-weight").value if r.last("font-weight") else None))
-                found = _contrast_finding(f, color.line, lines[color.line - 1], fg,
-                                          ctx.body_bg if bg == NOT_SET else bg, large)
+                assumed = None
+                if bg == NOT_SET:   # no background here: the parent's shows through
+                    parent = _ancestor_background(r.selector, containers)
+                    placed = None if parent else _placed_background(r.selector, containers, ctx)
+                    if parent:
+                        bg = parent[0]
+                    elif placed:   # the pages show where it is: the worst background is the one to fix
+                        bg = min(placed, key=lambda b: contrast_ratio(fg, b))
+                    else:          # used in components only (JSX…): a guess
+                        bg, assumed = ctx.body_bg, "page"
+                found = _contrast_finding(f, color.line, lines[color.line - 1], fg, bg, large)
+                needed = required_ratio(large)
+                passes = [(sel, cbg) for sel, cbg in containers if contrast_ratio(fg, cbg) >= needed]
+                if found and assumed and passes and re.search(r"[.#]", _subject(",".join(
+                        p for p in r.selector.split(",")))):
+                    # Only a guess: this text may well sit in one of the containers where it passes.
+                    sel, cbg = passes[0]
+                    found.severity = "minor"
+                    found.title = f"Contraste à vérifier ({contrast_ratio(fg, bg):.2f}:1 sur le fond de la page)"
+                    found.description += (f" Attention : cette règle ne définit pas de fond, le calcul suppose le "
+                                          f"fond de la page ({hexa(bg)}). Si l'élément s'affiche dans « {sel} » "
+                                          f"(fond {hexa(cbg)}), le contraste est de {contrast_ratio(fg, cbg):.2f}:1 "
+                                          "et passe : vérifier où l'élément est utilisé dans les pages.")
                 if found:
                     out.append(found)
         # A11Y-FOCUS
@@ -449,6 +544,8 @@ def check_css(f: RepoFile, content: str, rules: list[Rule], ctx: CssContext) -> 
             continue  # the recommended pattern: outline only for the keyboard
         parts = [p.strip() for p in r.selector.split(",")]
         on_focus = ":focus" in r.selector
+        if on_focus and all(_subject(p) in _NOT_TABBABLE for p in parts):
+            continue   # main:focus { outline: none } on a container focused by a script
         on_elements = any(_FOCUSABLE_SELECTOR.match(p) for p in parts) and not ctx.focus_visible
         if on_focus or on_elements:
             out.append(_f("A11Y-FOCUS", "major", "Indicateur de focus supprimé", f, outline.line,
@@ -1059,6 +1156,7 @@ def scan(repo: Repo) -> list[Finding]:
     for f, content in iter_text_files(repo, CSS_EXTS):
         sheets.append((f, content, parse_css(content)))
     ctx = build_context([r for _, _, rules in sheets for r in rules])
+    ctx.documents = [doc.root for _, _, doc in documents]
 
     found: list[Finding] = []
     for f, content, rules in sheets:
