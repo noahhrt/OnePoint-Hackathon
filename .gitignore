@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+auditor.json
+audit-report.md
+audit-report.json
+frontend/node_modules/
+frontend/dist/
+.DS_Store
