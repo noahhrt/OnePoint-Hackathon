@@ -25,17 +25,19 @@ dépôt (.zip ou URL Git)
         b. Agent ReAct  explore avec list_files / read_file / search_code,
                         écarte les faux positifs (dismiss_candidate),
                         signale ce qu'il trouve (report_finding)
-  └─ 3. Rapport         tri par axe et sévérité, scores indicatifs, synthèse rédigée par le modèle
+  └─ 3. Rapport         tri par axe et sévérité, scores indicatifs, synthèse rédigée par le modèle,
+                        en JSON, Markdown et page HTML autonome
 ```
 
 - **Garde-fous** : un agent ne peut signaler qu'un fichier et une ligne qui existent vraiment, et il ne peut
-  pas lire en dehors du dépôt.
+  pas lire en dehors du dépôt. Un agent qui répète trois fois le même appel est arrêté ; sa réponse finale est
+  refusée s'il annonce avoir écarté des alertes sans l'avoir fait, ou s'il veut conclure sans avoir rien vérifié.
 - **Mode dégradé** : si le fournisseur est injoignable, la clé refusée ou le quota épuisé, l'audit se termine avec
   les seuls résultats des `scan()`, et le rapport le signale.
 - **Clé API** : envoyée dans un en-tête (jamais dans une URL), gardée en mémoire le temps de l'audit, jamais
   enregistrée, journalisée ni renvoyée ; elle est masquée dans tous les messages d'erreur.
 
-### Axes : à implémenter
+### Axes
 
 Chaque axe est un module de `auditor/axes/` (`accessibility.py`, `security.py`, `green.py`) avec :
 
@@ -54,16 +56,53 @@ dans `auditor/axes/_common.py`.
 `tests/expected_demo_shop.json` liste ce que seul l'agent peut trouver sur la démo, pour évaluer un audit
 complet avec le modèle.
 
-## Installation
+## Choix techniques
 
-Python 3.11+, Node 20+, et une clé API Anthropic, OpenAI ou Google (Gemini), ou un jeton GitHub avec un abonnement
-Copilot, pour le mode en ligne.
-Pour le mode local, installer [Ollama](https://ollama.com) puis `ollama pull qwen2.5:7b` (laisser Ollama tourner).
+| Couche | Choix | Pourquoi, en bref |
+|---|---|---|
+| Modèle | Claude, ChatGPT, Gemini ou Copilot avec la clé de l'utilisateur, ou un modèle local via Ollama | Aucun budget ni clé partagée ; l'utilisateur garde la main sur le coût et ses données |
+| Appels aux modèles | Un adaptateur `urllib` par fournisseur, sortie structurée (schéma JSON) ; SDK officiel pour Copilot seulement | Peu de dépendances ; même comportement partout ; Copilot n'a pas d'API HTTP publique |
+| Agents | Boucle ReAct maison, un agent par axe, axes en plug-ins | Lisible, débogable, garde-fous au même endroit ; un membre de l'équipe par axe |
+| Détection | Hybride : règles déterministes (`scan()`) + agent qui trie et complète | Lignes exactes et fiables, puis contexte et faux positifs gérés par le modèle |
+| Backend | Python 3.11+ (cœur en bibliothèque standard), FastAPI + Uvicorn, SSE, un thread par audit | Une seule commande, progression en direct sans WebSocket |
+| Frontend | React 19 + Vite 8, CSS écrit à la main, sans bibliothèque d'UI | Bundle léger et accessible, cohérent avec les axes audités |
+| Ingestion | Zip ou clone Git superficiel, jamais exécuté ; tests et exemples exclus par défaut | Un outil de sécurité ne doit pas être compromis par le dépôt qu'il audite |
+| Rapport | Un modèle JSON rendu en Markdown et en page HTML autonome | Une seule source de vérité, un fichier à envoyer tel quel |
+| Tests et CI | `pytest` + couverture, client LLM simulé, GitHub Actions | Gratuits, rapides, sans clé ni réseau |
+
+Chaque choix est détaillé (contexte, alternatives écartées, conséquences) dans [`docs/stack/`](docs/stack/README.md).
+
+## Construire le projet
+
+### Prérequis
+
+- **Python 3.11+** (minimum du SDK Copilot).
+- **Node 20.19+ ou 22.12+** (exigé par Vite 8), seulement pour construire l'interface.
+- Pour le mode en ligne : une clé API Anthropic, OpenAI ou Google (Gemini), ou un jeton GitHub fine-grained avec un
+  abonnement Copilot.
+- Pour le mode local : [Ollama](https://ollama.com), puis `ollama pull qwen2.5:7b` (laisser Ollama tourner sur
+  `http://localhost:11434`).
+
+### Backend
 
 ```bash
-pip install -r requirements.txt          # fastapi + uvicorn (le cœur n'utilise que la bibliothèque standard)
-cd frontend && npm install && npm run build && cd ..
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt          # fastapi, uvicorn, github-copilot-sdk (le reste du cœur : bibliothèque standard)
 ```
+
+La ligne de commande (`python3 -m auditor`) fonctionne dès cette étape ; seul Copilot a besoin du SDK.
+
+### Interface web
+
+```bash
+cd frontend
+npm ci                                   # ou npm install
+npm run build                            # produit frontend/dist/, servi par FastAPI
+cd ..
+```
+
+Vérification rapide : `uvicorn server:app --port 8000`, puis ouvrir http://localhost:8000 (interface) et
+http://localhost:8000/docs (documentation OpenAPI de l'API).
 
 ## Utilisation
 
@@ -142,27 +181,61 @@ auditor/
   react/             boucle ReAct, indépendante du fournisseur
   repo.py            récupération sûre du dépôt (zip, git), parcours, vue d'ensemble
   repo_tools.py      outils d'exploration des agents : list_files, read_file, search_code
-  axes/              un module par axe : LABEL, MISSION, scan()  ← à implémenter
+  axes/              un module par axe : LABEL, MISSION, scan() ; helpers communs dans _common.py
   agents.py          orchestration : exploration → analyse → agents → rapport
   findings.py        modèle des problèmes, dédoublonnage, tri
-  report.py          rapport JSON + Markdown
+  report.py          rapport JSON, rendu Markdown et page HTML autonome
   cli.py             ligne de commande
 server.py            API FastAPI (upload, SSE, téléchargements, sert l'interface)
 frontend/            interface React (Vite)
-tests/               tests sans clé ni réseau (client et réponses simulés) : python3 -m unittest discover -s tests -t .
+tests/               tests sans clé ni réseau (client et réponses simulés), fixtures (clean-site)
+scripts/eval_demo.py évaluation d'un audit complet avec un vrai modèle
+samples/demo-shop/   site de démo volontairement fautif sur les trois axes
+reports/             exemples de rapports produits sur de vrais dépôts
+docs/stack/          choix techniques (un ADR par décision)
+requirements*.txt    dépendances de l'application / des tests et de la CI
 .github/workflows/   CI : tests + couverture, build de l'interface, résultats commentés sur chaque PR
 ```
 
 ## Tests et CI
 
+Les tests n'appellent aucun fournisseur : un client LLM simulé (`tests/fakes.py`) rejoue des étapes d'agent
+prédéfinies. Pas de clé, pas de réseau, pas de coût ; toute la suite tourne en moins d'une seconde.
+
 ```bash
-pip install -r requirements-dev.txt
-pytest --cov=auditor --cov=server --cov-report=term-missing
+pip install -r requirements-dev.txt                                   # pytest, pytest-cov, httpx
+pytest                                                                # toute la suite
+pytest --cov=auditor --cov=server --cov-report=term-missing           # avec la couverture
+pytest tests/test_security.py -k secret                              # un fichier, un filtre
+python3 -m unittest discover -s tests -t .                            # sans pytest (bibliothèque standard)
 ```
 
-Sur chaque PR (et chaque push sur `main`), `.github/workflows/ci.yml` lance les tests avec la couverture et
-build l'interface, puis commente la PR : résultats des tests, couverture et taille du build. Le rapport HTML de
-couverture et l'interface construite sont téléchargeables dans les artefacts du run.
+Sans FastAPI installé, les tests de l'API (`test_server.py`) sont ignorés et le reste passe.
+
+| Ce qui est testé | Fichiers |
+|---|---|
+| Ingestion sûre (zip slip, liens, tailles, URL Git, exclusions) | `test_repo.py` |
+| Règles de chaque axe, sur du code fautif et sur du code propre | `test_security.py`, `test_accessibility.py`, `test_green.py`, `test_common.py` |
+| Boucle ReAct, garde-fous, mode dégradé | `test_agents.py` |
+| Adaptateurs des fournisseurs (réponses enregistrées, erreurs, clé masquée) | `test_llm.py`, `test_copilot.py` |
+| API : upload, SSE, téléchargements, modèles | `test_server.py` |
+| Rapport HTML (échappement du contenu du dépôt) | `test_report_html.py` |
+| Régressions trouvées sur de vrais audits | `test_self_audit.py`, `test_report_quality.py`, `test_eval_demo.py` |
+
+**Qualité réelle avec un modèle** : `scripts/eval_demo.py` audite `samples/demo-shop` et compare le résultat à
+`tests/expected_demo_shop.json`. Les réponses d'un modèle varient : comparer des moyennes sur plusieurs runs.
+
+```bash
+python3 scripts/eval_demo.py --runs 3                                 # fournisseur et modèle de auditor.json
+python3 scripts/eval_demo.py --provider ollama --model qwen2.5:7b --runs 2
+```
+
+Chaque exécution est enregistrée dans `eval_runs/` (ignoré par Git).
+
+**Intégration continue** : sur chaque PR (et chaque push sur `main` qui touche le code),
+`.github/workflows/ci.yml` lance les tests avec la couverture sous Python 3.11 et construit l'interface sous
+Node 22, puis commente la PR : résultats des tests, couverture et taille du build. Le rapport HTML de couverture
+et l'interface construite sont téléchargeables dans les artefacts du run.
 
 ### Jeton GitHub pour Copilot
 
