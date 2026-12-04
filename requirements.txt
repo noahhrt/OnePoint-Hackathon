@@ -1,0 +1,4 @@
+# Core agent: Python 3.10+ standard library only (+ Ollama running locally).
+# Web API:
+fastapi>=0.110
+uvicorn>=0.29
