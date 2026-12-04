@@ -1,0 +1,94 @@
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from auditor.agents import Auditor
+from auditor.axes import AXES
+from auditor.config import Config
+from auditor.findings import Finding
+from auditor.ollama_client import OllamaUnavailable
+from auditor.repo import Repo
+from auditor.report import to_markdown
+from tests.fakes import ScriptedClient, step
+
+DEMO = Path(__file__).resolve().parent.parent / "samples" / "demo-shop"
+
+
+def fake_scan(repo):
+    return [Finding("security", "critical", "Injection SQL", "server/app.py", 17, rule="TEST-SQL", source="scanner"),
+            Finding("security", "minor", "Faux positif", "src/app.js", 31, rule="TEST-FP", source="scanner")]
+
+
+def run(client, **cfg):
+    with mock.patch.object(AXES["security"], "scan", fake_scan):
+        events = list(Auditor(Repo.load(DEMO), Config(**cfg), client, name="demo").run())
+    report = next(e.data["report"] for e in events if e.type == "report")
+    return events, report
+
+
+class AgentWorkflowTest(unittest.TestCase):
+    def test_agent_reports_dismisses_and_explores(self):
+        client = ScriptedClient(steps=[
+            step("read_file", "server/app.py:20-25"),
+            step("report_finding", {"file": "server/app.py", "line": 24, "severity": "critical",
+                                    "title": "XSS réfléchi dans /search", "description": "q est renvoyé sans échappement.",
+                                    "fix": "Utiliser escape() ou un template Jinja."}),
+            step("report_finding", {"file": "server/nope.py", "line": 1, "severity": "major", "title": "Inventé"}),
+            step("dismiss_candidate", "S2: aléatoire non utilisé pour un secret"),
+            step("answer", "Audit sécurité terminé."),
+        ], summary="Tout va mal.")
+        events, report = run(client, axes=["security"])
+        titles = [f["title"] for f in report["findings"]]
+        self.assertEqual(titles, ["Injection SQL", "XSS réfléchi dans /search"])  # candidate kept, FP dismissed
+        xss = report["findings"][1]
+        self.assertEqual(xss["source"], "agent")
+        self.assertIn("{q}", xss["evidence"])
+        self.assertEqual([d["id"] for d in report["dismissed"]], ["S2"])
+        self.assertEqual(report["summary"], "Tout va mal.")
+        refused = next(e for e in events if e.type == "step" and "nope.py" in e.data["input"])
+        self.assertTrue(refused.data["failed"])  # hallucinated file refused
+        self.assertIn("does not exist", refused.data["observation"])
+
+    def test_every_axis_gets_an_agent(self):
+        events, report = run(ScriptedClient())
+        done = [e.data["axis"] for e in events if e.type == "agent_done"]
+        self.assertEqual(done, list(AXES))
+        self.assertEqual(set(report["axes"]), set(AXES))
+
+    def test_scanners_only_when_model_unreachable(self):
+        events, report = run(ScriptedClient(error=OllamaUnavailable("down")))
+        self.assertFalse(report["llm_used"])
+        self.assertTrue(report["warnings"])
+        self.assertEqual(len(report["findings"]), 2)  # scanner candidates still reported
+
+    def test_unreadable_steps_do_not_kill_the_audit(self):
+        events, report = run(ScriptedClient(steps=["not json", "still not json"]), axes=["security"])
+        self.assertTrue(any("interrompu" in w for w in report["warnings"]))
+        self.assertEqual(len(report["findings"]), 2)
+
+    def test_markdown_report(self):
+        _, report = run(ScriptedClient(), llm=False)
+        md = to_markdown(report)
+        for heading in ("# Rapport d'audit : demo", "## Accessibilité", "## Sécurité", "## Green IT"):
+            self.assertIn(heading, md)
+
+
+class StoreTest(unittest.TestCase):
+    def test_dedup_and_finalize_order(self):
+        from auditor.findings import FindingStore
+        store = FindingStore()
+        store.add_candidates("security", [Finding("security", "critical", "A", "x.py", 1, rule="R"),
+                                          Finding("security", "critical", "A", "x.py", 1, rule="R")])
+        self.assertEqual(list(store.candidates), ["S1"])
+        self.assertTrue(store.add(Finding("security", "minor", "B", "x.py", 3)))
+        self.assertFalse(store.add(Finding("security", "minor", "b", "x.py", 3)))
+        self.assertEqual([f.severity for f in store.finalize()], ["critical", "minor"])
+
+    def test_severity_aliases(self):
+        self.assertEqual(Finding("green", "Majeure", "t").severity, "major")
+        with self.assertRaises(ValueError):
+            Finding("green", "terrible", "t")
+
+
+if __name__ == "__main__":
+    unittest.main()

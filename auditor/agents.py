@@ -1,0 +1,287 @@
+"""The audit workflow.
+
+    1. Explore   the repository is walked once (tree, languages, manifests): shared context.
+    2. For each axis (plug-ins in auditor/axes/):
+         a. Scan   the axis' optional deterministic checks produce *candidates* (file, line, evidence).
+         b. Agent  a ReAct agent explores the repository with list_files / read_file /
+                   search_code, triages the candidates (dismiss_candidate for false
+                   positives) and reports what the rules can't catch (report_finding).
+    3. Report    remaining candidates + agent findings, sorted, with an executive summary.
+
+The scanners make the report reliable (exact lines, no hallucinated files); the agents
+make it intelligent (context, false positives, issues no regex sees). If the model is
+unreachable, the audit still finishes with scanner findings only, and says so.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Iterator
+
+from auditor.config import Config
+from auditor.findings import AXES, Finding, FindingStore
+from auditor.ollama_client import OllamaClient, OllamaError
+from auditor.react import ReactError, ReactLoop, Tool
+from auditor.repo import Repo, RepoError, clean_path, human_size
+from auditor.repo_tools import repo_tools
+from auditor.report import build_report, fallback_summary
+from auditor.axes import AXES as AXIS_MODULES
+
+
+@dataclass
+class Event:
+    type: str
+    data: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"type": self.type, **self.data}
+
+
+METHOD = """\
+You audit the code repository described below, on your axis only. Method:
+1. If the task lists scanner candidates: they come from deterministic rules and are kept in \
+the report unless you dismiss them. Use read_file to check the ones that may be false positives \
+(test data, placeholders, safe usage) and dismiss_candidate those that are wrong. Do not re-report \
+a candidate: it is already in the report.
+2. Then explore by yourself (list_files, read_file, search_code) the files most likely to hide \
+problems the rules cannot see: entry points, routes/controllers, templates/pages, configuration.
+3. For each real problem you confirm in the code, call report_finding once. Only report what you \
+actually saw in a file: give the exact file path and line number from read_file or search_code.
+4. When you have covered the important files, use "answer" with a two-sentence summary.
+
+Severity: "critical" = exploitable or blocking now (secret leaked, injection, page unusable for a \
+group of users); "major" = clear standard violation with real impact; "minor" = good practice, \
+low impact. Write title, description and fix in French."""
+
+
+def _system(axis: str) -> str:
+    return f"{AXIS_MODULES[axis].MISSION}\n\n{METHOD}"
+
+
+def _compact_candidates(cands, limit: int = 40) -> str:
+    if not cands:
+        return "(no candidate: the rules found nothing on this axis, so explore carefully.)"
+    lines = [f"- {c.id} [{c.finding.severity}] {c.finding.title} @ {c.finding.location}"
+             + (f" :: {c.finding.evidence[:90]}" if c.finding.evidence else "") for c in cands[:limit]]
+    if len(cands) > limit:
+        lines.append(f"… {len(cands) - limit} more (use list_candidates).")
+    return "\n".join(lines)
+
+
+def _overview_text(repo: Repo, overview: dict) -> str:
+    exts = ", ".join(f"{k} ({v})" for k, v in overview["extensions"].items())
+    return (f"Repository: {overview['files']} files, {human_size(overview['bytes'])}.\n"
+            f"File types: {exts}.\n"
+            f"Manifests: {', '.join(overview['manifests']) or 'none'}.\n"
+            f"Top level: {', '.join(overview['top_level'])}.")
+
+
+def _readable(text: str) -> str:
+    """JSON tool inputs re-serialised without \\uXXXX escapes, for the live log."""
+    try:
+        return json.dumps(json.loads(text), ensure_ascii=False)
+    except (json.JSONDecodeError, TypeError):
+        return text
+
+
+class AxisAgent:
+    """Tools for one axis agent, bound to the shared repository and finding store."""
+
+    def __init__(self, axis: str, repo: Repo, store: FindingStore, emit):
+        self.axis = axis
+        self.repo = repo
+        self.store = store
+        self.emit = emit  # callback(Event)
+        self.reported = 0
+        self.dismissed = 0
+
+    def tools(self) -> list[Tool]:
+        return repo_tools(self.repo) + [
+            Tool("list_candidates", "Show the scanner candidates of your axis with their evidence. Input: '' "
+                 "or a candidate id prefix.", self.list_candidates),
+            Tool("dismiss_candidate", "Remove false-positive candidates from the report. Input: 'ID: reason' "
+                 "or 'ID1, ID2: reason', e.g. 'S4: test fixture, not a real key'.", self.dismiss_candidate),
+            Tool("report_finding", "Add a problem you confirmed in the code. Input: JSON object "
+                 '{"file": "path", "line": 12, "severity": "critical|major|minor", "title": "...", '
+                 '"description": "...", "fix": "..."} (French text).', self.report_finding),
+        ]
+
+    def list_candidates(self, text: str) -> str:
+        prefix = text.strip().upper()
+        mine = [c for c in self.store.candidates.values()
+                if c.finding.axis == self.axis and c.id.startswith(prefix or "")]
+        if not mine:
+            return "No candidate."
+        out = []
+        for c in mine[:60]:
+            state = f" (dismissed: {c.dismissed})" if c.dismissed else ""
+            out.append(f"{c.id} [{c.finding.severity}] {c.finding.title} @ {c.finding.location}{state}"
+                       + (f"\n    {c.finding.evidence}" if c.finding.evidence else ""))
+        return "\n".join(out)
+
+    def dismiss_candidate(self, text: str) -> str:
+        ids, _, reason = text.partition(":")
+        done, errors = [], []
+        for cid in re.split(r"[\s,;]+", ids.strip()):
+            if not cid:
+                continue
+            cand = self.store.candidates.get(cid.upper())
+            if cand is None or cand.finding.axis != self.axis:
+                errors.append(cid)
+                continue
+            self.store.dismiss(cid, reason.strip())
+            done.append(cand.id)
+            self.dismissed += 1
+            self.emit(Event("dismissed", {"axis": self.axis, "id": cand.id, "title": cand.finding.title,
+                                          "location": cand.finding.location, "reason": reason.strip()}))
+        msg = f"Dismissed: {', '.join(done)}." if done else ""
+        if errors:
+            msg += f" Unknown candidate id(s) on your axis: {', '.join(errors)}."
+        return msg.strip() or "Error: give 'ID: reason'."
+
+    def report_finding(self, text: str) -> str:
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            return "Error: input must be a JSON object with file, line, severity, title, description, fix."
+        if not isinstance(data, dict):
+            return "Error: input must be a JSON object."
+        path = clean_path(str(data.get("file") or "")) or None
+        line = data.get("line")
+        if path:
+            try:
+                target = self.repo.resolve(path)
+            except RepoError as e:
+                return f"Error: {e}"
+            if not target.is_file():
+                return f"Error: '{path}' does not exist. Only report files you have read (check the path with list_files)."
+            try:
+                line = int(line) if line not in (None, "") else None
+            except (TypeError, ValueError):
+                line = None
+            if line is not None:
+                count = len(target.read_text(encoding="utf-8", errors="replace").splitlines())
+                if not 1 <= line <= count:
+                    return f"Error: '{path}' has {count} lines, line {line} does not exist. Check it with read_file."
+        try:
+            finding = Finding(self.axis, data.get("severity", "major"), str(data.get("title", "")), path, line,
+                              str(data.get("description", "")).strip(), str(data.get("fix", "")).strip(),
+                              source="agent")
+        except ValueError as e:
+            return f"Error: {e}"
+        if path and line:
+            src = self.repo.read_text(path).splitlines()[line - 1].strip()
+            finding.evidence = src[:160]
+        if not self.store.add(finding):
+            return "Already reported. Move on to something else."
+        self.reported += 1
+        self.emit(Event("finding", {"finding": finding.to_dict()}))
+        return f"Recorded as {finding.id}."
+
+
+class Auditor:
+    def __init__(self, repo: Repo, config: Config, client: OllamaClient | None = None, name: str = "dépôt"):
+        self.repo = repo
+        self.config = config
+        self.client = client or OllamaClient(config.host, config.timeout)
+        self.name = name
+        self.store = FindingStore()
+        self.warnings: list[str] = []
+        self.notes: dict[str, str] = {}
+        self.llm_ok = config.llm
+        self._queue: list[Event] = []
+
+    def _emit(self, event: Event):
+        self._queue.append(event)
+
+    def _drain(self) -> Iterator[Event]:
+        while self._queue:
+            yield self._queue.pop(0)
+
+    def _scan(self, axis: str) -> list[Finding]:
+        return AXIS_MODULES[axis].scan(self.repo)
+
+    def run(self) -> Iterator[Event]:
+        started = time.time()
+        overview = self.repo.overview()
+        yield Event("phase", {"phase": "explore", "message": f"Exploration : {overview['files']} fichiers"})
+        yield Event("overview", {"overview": overview})
+        if self.llm_ok:
+            try:
+                if not self.client.has_model(self.config.model):
+                    self.warnings.append(f"Le modèle {self.config.model} n'est pas installé (ollama pull {self.config.model}) : "
+                                         "audit réalisé par les scanners seuls.")
+                    self.llm_ok = False
+            except OllamaError as e:
+                self.warnings.append(f"Modèle injoignable ({e}) : audit réalisé par les scanners seuls.")
+                self.llm_ok = False
+            if not self.llm_ok:
+                yield Event("warning", {"message": self.warnings[-1]})
+
+        context = _overview_text(self.repo, overview)
+        for axis in self.config.axes:
+            yield Event("phase", {"phase": axis, "message": f"{AXES[axis]} : analyse automatique"})
+            try:
+                found = self._scan(axis)
+            except Exception as e:  # a scanner bug must not kill the audit
+                found = []
+                self.warnings.append(f"Scanner {AXES[axis]} en échec : {e}")
+                yield Event("warning", {"message": self.warnings[-1]})
+            cands = self.store.add_candidates(axis, found)
+            yield Event("candidates", {"axis": axis, "count": len(cands),
+                                       "candidates": [{"id": c.id, **c.finding.to_dict()} for c in cands]})
+            if self.llm_ok:
+                yield Event("phase", {"phase": axis, "message": f"{AXES[axis]} : l'agent explore le dépôt"})
+                yield from self._run_agent(axis, context, cands)
+
+        yield Event("phase", {"phase": "report", "message": "Rédaction du rapport"})
+        findings = self.store.finalize()
+        summary = self._summary(findings) if self.llm_ok else None
+        report = build_report(self.name, overview, findings, summary or fallback_summary(findings),
+                              self.notes, self.warnings, self.config.model if self.config.llm else None,
+                              [c for c in self.store.candidates.values() if c.dismissed],
+                              time.time() - started, llm_used=self.llm_ok)
+        yield Event("report", {"report": report})
+
+    def _run_agent(self, axis: str, context: str, cands) -> Iterator[Event]:
+        agent = AxisAgent(axis, self.repo, self.store, self._emit)
+        loop = ReactLoop(self.client, self.config.model, agent.tools(), max_steps=self.config.max_steps,
+                         max_observation_chars=self.config.max_observation_chars,
+                         options=self.config.options, keep_alive=self.config.keep_alive)
+        task = (f"{context}\n\nScanner candidates for your axis ({len(cands)}):\n{_compact_candidates(cands)}\n\n"
+                "Begin the audit.")
+        try:
+            for step in loop.run(_system(axis), task):
+                yield from self._drain()
+                yield Event("step", {"axis": axis, "number": step.number, "thought": step.thought,
+                                     "action": step.action, "input": _readable(step.input)[:400],
+                                     "observation": (step.observation or "")[:600], "failed": step.failed})
+            yield from self._drain()
+            self.notes[axis] = loop.steps[-1].input if loop.answered else \
+                "Budget d'étapes atteint avant la fin de l'exploration."
+        except (ReactError, OllamaError) as e:
+            yield from self._drain()
+            self.warnings.append(f"Agent {AXES[axis]} interrompu : {e}")
+            yield Event("warning", {"message": self.warnings[-1]})
+            if isinstance(e, OllamaError):
+                self.llm_ok = False  # don't wait for the timeout on every axis
+        yield Event("agent_done", {"axis": axis, "reported": agent.reported, "dismissed": agent.dismissed,
+                                   "steps": len(loop.steps), "summary": self.notes.get(axis, "")})
+
+    def _summary(self, findings: list[Finding]) -> str | None:
+        if not findings:
+            return None
+        lines = [f"- [{f.axis}/{f.severity}] {f.title} ({f.location})" for f in findings[:80]]
+        prompt = ("Voici les problèmes trouvés par l'audit d'un dépôt de code (axe/sévérité, titre, emplacement) :\n"
+                  + "\n".join(lines) +
+                  "\n\nÉcris en français une synthèse exécutive de 4 à 6 phrases pour l'équipe : état général, "
+                  "les risques les plus urgents, et les trois actions prioritaires. Pas de titre, pas de liste.")
+        try:
+            text = self.client.chat(self.config.model, [{"role": "user", "content": prompt}],
+                                    options=self.config.options, keep_alive=self.config.keep_alive)
+            return text.strip() or None
+        except OllamaError as e:
+            self.warnings.append(f"Synthèse non générée : {e}")
+            return None
