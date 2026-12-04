@@ -443,6 +443,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(dim(f"  sauvegardé : {path.relative_to(ROOT)}"))
                 groups.setdefault(key, []).append((ev, run))
 
+            client.close()
+
     for key, evs in groups.items():
         show_aggregate(key, evs, spec)
     return 0
