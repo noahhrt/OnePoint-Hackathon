@@ -39,6 +39,7 @@ const Report = ({ report, jobId, onNew }) => {
         </div>
         <div className="actions">
           <a className="button secondary" href={reportUrl(jobId, 'md')} download>Télécharger (.md)</a>
+          <a className="button secondary" href={reportUrl(jobId, 'html')} download>HTML</a>
           <a className="button secondary" href={reportUrl(jobId, 'json')} download>JSON</a>
           <button type="button" className="button primary" onClick={onNew}>Nouvel audit</button>
         </div>
