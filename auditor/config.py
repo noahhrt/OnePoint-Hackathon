@@ -15,9 +15,10 @@ class Config:
     host: str = "http://localhost:11434"
     timeout: float = 300.0
     keep_alive: str = "30m"
-    # num_ctx matters: Ollama's default context is too small for file contents + steps.
-    options: dict[str, Any] = field(default_factory=lambda: {"num_ctx": 16384, "temperature": 0.2})
-    max_steps: int = 15                 # ReAct steps per axis agent
+    # num_ctx matters: Ollama's default context is too small for file contents + steps,
+    # and 25 steps overflow 16384 tokens. Raise it together with max_steps.
+    options: dict[str, Any] = field(default_factory=lambda: {"num_ctx": 32768, "temperature": 0.2})
+    max_steps: int = 25                 # ReAct steps per axis agent
     max_observation_chars: int = 3500   # tool results longer than this are truncated
     axes: list[str] = field(default_factory=lambda: ["accessibility", "security", "green"])
     llm: bool = True                    # False: scanners only, no agent (fast, offline)

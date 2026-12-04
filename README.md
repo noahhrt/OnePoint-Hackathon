@@ -89,8 +89,12 @@ superficiel et sans hooks, et tout est supprimé à la fin de l'audit.
 ## Configuration
 
 Copier `auditor.example.json` en `auditor.json`. Clés : `model`, `host`, `timeout`, `keep_alive`,
-`options` (passées à Ollama ; `num_ctx` doit rester assez grand), `max_steps` (étapes par agent),
-`max_observation_chars`, `axes`, `llm`.
+`options` (passées à Ollama), `max_steps` (étapes par agent, 25 par défaut ; le nombre est rappelé à
+l'agent au début de sa tâche), `max_observation_chars`, `axes`, `llm`.
+
+`options.num_ctx` vaut 32768 par défaut : avec 25 étapes, les observations (extraits de fichiers, résultats de
+recherche) débordent un contexte de 16384 jetons. Si vous augmentez `max_steps`, augmentez `num_ctx` d'autant ;
+si la machine manque de mémoire, baissez les deux ensemble.
 
 ## Structure
 

@@ -40,20 +40,25 @@ class Event:
 
 
 METHOD = """\
-You audit the code repository described below, on your axis only. Method:
-1. If the task lists scanner candidates: they come from deterministic rules and are kept in \
-the report unless you dismiss them. Use read_file to check the ones that may be false positives \
-(test data, placeholders, safe usage) and dismiss_candidate those that are wrong. Do not re-report \
-a candidate: it is already in the report.
-2. Then explore by yourself (list_files, read_file, search_code) the files most likely to hide \
-problems the rules cannot see: entry points, routes/controllers, templates/pages, configuration.
-3. For each real problem you confirm in the code, call report_finding once. Only report what you \
-actually saw in a file: give the exact file path and line number from read_file or search_code.
-4. When you have covered the important files, use "answer" with a two-sentence summary.
+You audit the code repository described below, on your axis only: problems of the other axes \
+are handled by other agents, ignore them.
+Every tool call costs one step, report_finding included: keep about a third of your steps for reporting.
 
-Severity: "critical" = exploitable or blocking now (secret leaked, injection, page unusable for a \
-group of users); "major" = clear standard violation with real impact; "minor" = good practice, \
-low impact. Write title, description and fix in French."""
+1. Scanner candidates (if any) come from deterministic rules and stay in the report unless you \
+dismiss them. Check with read_file the ones that may be false positives (test data, placeholders, \
+examples, safe usage) and dismiss_candidate them with a reason. Never re-report a candidate.
+2. Then explore by yourself the places your mission points to. Use search_code to find patterns \
+across the repository, then read_file around the hits to confirm them.
+3. For each real problem you confirm, call report_finding once, with the exact file path and line \
+number you saw in read_file or search_code. If the same problem repeats, report its most \
+representative occurrence and list the other locations in the description.
+4. When the important files are covered, or 2 steps are left, use "answer" with a two-sentence \
+summary in French.
+
+Severity (your mission says what it means on your axis): "critical" = exploitable or blocking now; \
+"major" = clear violation of the standard with real impact; "minor" = good practice, low impact.
+Write in French: title (under 10 words), description (what is wrong and why it matters), \
+fix (a concrete change, ideally the corrected code)."""
 
 
 def _system(axis: str) -> str:
@@ -250,7 +255,8 @@ class Auditor:
         loop = ReactLoop(self.client, self.config.model, agent.tools(), max_steps=self.config.max_steps,
                          max_observation_chars=self.config.max_observation_chars,
                          options=self.config.options, keep_alive=self.config.keep_alive)
-        task = (f"{context}\n\nScanner candidates for your axis ({len(cands)}):\n{_compact_candidates(cands)}\n\n"
+        task = (f"You have {self.config.max_steps} steps.\n\n"
+                f"{context}\n\nScanner candidates for your axis ({len(cands)}):\n{_compact_candidates(cands)}\n\n"
                 "Begin the audit.")
         try:
             for step in loop.run(_system(axis), task):
