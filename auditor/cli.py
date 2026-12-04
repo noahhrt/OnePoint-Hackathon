@@ -1,0 +1,98 @@
+"""Command line: python -m auditor <folder | archive.zip | https://git-url> [options]."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+from auditor.agents import Auditor
+from auditor.config import ConfigError, load_config
+from auditor.findings import AXES
+from auditor.repo import Repo, RepoError, clone, extract_zip
+from auditor.report import to_markdown
+
+DIM, BOLD, RED, YELLOW, RESET = "\033[2m", "\033[1m", "\033[31m", "\033[33m", "\033[0m"
+
+
+def open_repo(target: str, workdir: Path) -> tuple[Repo, str]:
+    if target.startswith("https://"):
+        return Repo.load(clone(target, workdir / "repo")), target.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+    path = Path(target).expanduser()
+    if path.suffix.lower() == ".zip" and path.is_file():
+        return Repo.load(extract_zip(path, workdir / "repo")), path.stem
+    return Repo.load(path), path.resolve().name
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="auditor", description="Audit d'un dépôt : accessibilité, sécurité, Green IT.")
+    p.add_argument("target", help="dossier, archive .zip ou URL https:// d'un dépôt Git")
+    p.add_argument("--model", help="modèle Ollama (défaut : qwen2.5:7b)")
+    p.add_argument("--host", help="serveur Ollama")
+    p.add_argument("--config", type=Path, help="fichier de configuration JSON")
+    p.add_argument("--no-llm", action="store_true", help="sans agent (scanners des axes seuls)")
+    p.add_argument("--axes", help="axes à auditer, ex. security,green")
+    p.add_argument("--max-steps", type=int, help="étapes maximum par agent")
+    p.add_argument("-o", "--output", type=Path, default=Path("audit-report.md"), help="rapport Markdown")
+    p.add_argument("--json", type=Path, help="écrire aussi le rapport JSON")
+    p.add_argument("-q", "--quiet", action="store_true", help="ne pas afficher les étapes des agents")
+    args = p.parse_args(argv)
+
+    try:
+        config = load_config(args.config, model=args.model, host=args.host, max_steps=args.max_steps,
+                             axes=args.axes.split(",") if args.axes else None)
+    except ConfigError as e:
+        print(f"Erreur de configuration : {e}", file=sys.stderr)
+        return 2
+    config.llm = config.llm and not args.no_llm
+    bad = [a for a in config.axes if a not in AXES]
+    if bad:
+        print(f"Axe(s) inconnu(s) : {', '.join(bad)} (choix : {', '.join(AXES)})", file=sys.stderr)
+        return 2
+
+    with tempfile.TemporaryDirectory(prefix="auditor-") as tmp:
+        try:
+            repo, name = open_repo(args.target, Path(tmp))
+        except RepoError as e:
+            print(f"Erreur : {e}", file=sys.stderr)
+            return 1
+        report = None
+        try:
+            for event in Auditor(repo, config, name=name).run():
+                report = _show(event, args.quiet) or report
+        except KeyboardInterrupt:
+            print("\nAudit interrompu.", file=sys.stderr)
+            return 130
+
+    args.output.write_text(to_markdown(report), encoding="utf-8")
+    if args.json:
+        args.json.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    c = report["counts"]
+    print(f"\n{BOLD}{sum(c.values())} problèmes{RESET} : {RED}{c['critical']} critiques{RESET}, "
+          f"{YELLOW}{c['major']} majeurs{RESET}, {c['minor']} mineurs. Rapport : {args.output}")
+    return 0
+
+
+def _show(event, quiet: bool):
+    d = event.data
+    if event.type == "phase":
+        print(f"\n{BOLD}▶ {d['message']}{RESET}")
+    elif event.type == "candidates":
+        print(f"  {d['count']} alerte(s) des scanners")
+    elif event.type == "warning":
+        print(f"  {YELLOW}⚠ {d['message']}{RESET}")
+    elif event.type == "step" and not quiet:
+        print(f"  {DIM}{d['number']:>2}. {d['thought']}{RESET}")
+        if d["action"] != "answer":
+            print(f"      → {d['action']}({d['input'][:100]})" + (f" {RED}✗{RESET}" if d["failed"] else ""))
+    elif event.type == "finding":
+        f = d["finding"]
+        print(f"  ✚ [{f['severity']}] {f['title']} ({f['file']}:{f['line']})")
+    elif event.type == "dismissed" and not quiet:
+        print(f"  ✕ {d['id']} écarté : {d['reason']}")
+    elif event.type == "agent_done":
+        print(f"  agent terminé : {d['reported']} ajout(s), {d['dismissed']} alerte(s) écartée(s), {d['steps']} étapes")
+    elif event.type == "report":
+        return d["report"]
+    return None
