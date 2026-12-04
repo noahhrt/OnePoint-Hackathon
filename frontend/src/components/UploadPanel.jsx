@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { getModels } from '../api/audits'
+import { getModels, getProviders } from '../api/audits'
 import { AXES } from '../labels'
 
 const MAX_MB = 100
@@ -9,23 +9,84 @@ const UploadPanel = ({ onStart }) => {
   const [file, setFile] = useState(null)
   const [gitUrl, setGitUrl] = useState('')
   const [dragging, setDragging] = useState(false)
-  const [models, setModels] = useState({ models: [], default: '', available: true })
+  // Ticked: a hosted provider with the user's key. Unticked: a local model through Ollama.
+  const [online, setOnline] = useState(true)
+  const [local, setLocal] = useState(null)               // the Ollama provider entry
+  const [localModels, setLocalModels] = useState([])
+  const [localModel, setLocalModel] = useState('')
+  const [localState, setLocalState] = useState({ status: 'idle', message: '' })
+  const [providers, setProviders] = useState([])
+  const [provider, setProvider] = useState('')
+  // The key stays in this component's state only: never in localStorage, gone on reload.
+  const [apiKey, setApiKey] = useState('')
+  const [models, setModels] = useState([])          // models the key can use, once checked
   const [model, setModel] = useState('')
-  const [llm, setLlm] = useState(true)
+  const [keyState, setKeyState] = useState({ status: 'idle', message: '' })  // idle | checking | ok | error
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState(null)
   const inputRef = useRef(null)
-  const ids = { file: useId(), git: useId(), model: useId(), llm: useId(), help: useId() }
+  const ids = {
+    file: useId(), git: useId(), model: useId(), llm: useId(), help: useId(), key: useId(), keyHelp: useId(),
+  }
+
+  const current = providers.find((p) => p.id === provider)
 
   useEffect(() => {
-    getModels()
+    getProviders()
       .then((data) => {
-        setModels(data)
-        setModel(data.models.includes(data.default) ? data.default : data.models[0] || data.default)
-        if (!data.available) setLlm(false)
+        const hosted = data.providers.filter((p) => p.needs_key)
+        const ollama = data.providers.find((p) => !p.needs_key)
+        setProviders(hosted)
+        setLocal(ollama || null)
+        if (ollama) setLocalModel(ollama.default_model)
+        const first = hosted.find((p) => p.id === data.default) || hosted[0]
+        if (first) { setProvider(first.id); setModel(first.default_model) }
       })
-      .catch(() => setModels({ models: [], default: '', available: false }))
+      .catch(() => setProblem('Serveur injoignable : impossible de charger les fournisseurs.'))
   }, [])
+
+  // Unticked: list the models installed in Ollama (and find out whether it runs at all).
+  useEffect(() => {
+    if (online || !local) return
+    setLocalState({ status: 'checking', message: 'Recherche des modèles locaux…' })
+    getModels(local.id)
+      .then((data) => {
+        setLocalModels(data.models)
+        setLocalModel((m) => (data.models.includes(m) ? m : data.models.includes(data.default) ? data.default
+          : data.models[0] || m))
+        setLocalState(data.models.length
+          ? { status: 'ok', message: `${data.models.length} modèle(s) local(aux) installé(s).` }
+          : { status: 'error', message: `Aucun modèle installé : lancez « ollama pull ${data.default} ».` })
+      })
+      .catch((e) => {
+        setLocalModels([])
+        setLocalState({ status: 'error', message: `${e.message} Sans modèle, l’audit se fera avec les règles seules.` })
+      })
+  }, [online, local])
+
+  const chooseProvider = (id) => {
+    if (id === provider) return
+    const next = providers.find((p) => p.id === id)
+    setProvider(id)
+    setApiKey('')                       // a key belongs to one provider
+    setModels([])
+    setModel(next?.default_model || '')
+    setKeyState({ status: 'idle', message: '' })
+  }
+
+  const checkKey = async () => {
+    if (!apiKey.trim() || keyState.status === 'checking') return
+    setKeyState({ status: 'checking', message: 'Vérification de la clé…' })
+    try {
+      const data = await getModels(provider, apiKey.trim())
+      setModels(data.models)
+      setModel((m) => (data.models.includes(m) ? m : data.models.includes(data.default) ? data.default : data.models[0] || m))
+      setKeyState({ status: 'ok', message: `Clé valide : ${data.models.length} modèle(s) disponible(s).` })
+    } catch (e) {
+      setModels([])
+      setKeyState({ status: 'error', message: e.message })
+    }
+  }
 
   const pick = (candidate) => {
     setProblem(null)
@@ -47,15 +108,23 @@ const UploadPanel = ({ onStart }) => {
     pick(e.dataTransfer.files?.[0])
   }
 
-  const ready = mode === 'zip' ? Boolean(file) : /^https:\/\/\S+$/.test(gitUrl.trim())
+  const sourceReady = mode === 'zip' ? Boolean(file) : /^https:\/\/\S+$/.test(gitUrl.trim())
+  const llmReady = online ? (provider && apiKey.trim() && model && keyState.status !== 'error') : Boolean(local)
+  const ready = sourceReady && llmReady
 
   const submit = async (e) => {
     e.preventDefault()
     if (!ready || busy) return
     setBusy(true)
-    await onStart(mode === 'zip' ? { file, model, llm } : { gitUrl: gitUrl.trim(), model, llm })
+    const options = online
+      ? { llm: true, provider, model, apiKey: apiKey.trim() }
+      : { llm: true, provider: local.id, model: localModel }
+    await onStart(mode === 'zip' ? { file, ...options } : { gitUrl: gitUrl.trim(), ...options })
     setBusy(false)
   }
+
+  const modelChoices = models.length ? models : [model].filter(Boolean)
+  const localChoices = localModels.length ? localModels : [localModel].filter(Boolean)
 
   return (
     <section className="panel upload" aria-labelledby="upload-title">
@@ -110,27 +179,82 @@ const UploadPanel = ({ onStart }) => {
         )}
 
         <fieldset className="options">
-          <legend>Options</legend>
+          <legend>Agents IA</legend>
           <div className="option-row">
-            <input id={ids.llm} type="checkbox" checked={llm} onChange={(e) => setLlm(e.target.checked)}
-                   disabled={!models.available} />
+            <input id={ids.llm} type="checkbox" checked={online} onChange={(e) => setOnline(e.target.checked)} />
             <label htmlFor={ids.llm}>
-              Agents IA <span className="hint">(sinon : analyse statique seule, quelques secondes)</span>
+              Modèle en ligne <span className="hint">(Claude, ChatGPT ou Gemini, avec votre clé ; sinon : modèle
+              local, rien ne sort de la machine)</span>
             </label>
           </div>
-          <div className="field inline">
-            <label htmlFor={ids.model}>Modèle</label>
-            <select id={ids.model} value={model} onChange={(e) => setModel(e.target.value)}
-                    disabled={!llm || models.models.length === 0}>
-              {models.models.length === 0 && <option value="">{models.default || 'aucun'}</option>}
-              {models.models.map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </div>
-          {!models.available && (
-            <p className="hint warn" role="status">
-              Ollama est injoignable : l’audit se fera par analyse statique. Lancez <code>ollama serve</code> pour
-              activer les agents.
-            </p>
+
+          {!online && local && (
+            <>
+              <p className="hint">
+                Modèle local via <a href="https://ollama.com" target="_blank" rel="noreferrer">Ollama</a> : gratuit
+                et confidentiel, mais plus lent et moins précis qu’un modèle en ligne.
+              </p>
+              {localState.message && (
+                <p className={`key-status ${localState.status}`}
+                   role={localState.status === 'error' ? 'alert' : 'status'}>{localState.message}</p>
+              )}
+              <div className="field inline">
+                <label htmlFor={ids.model}>Modèle local</label>
+                <select id={ids.model} value={localModel} onChange={(e) => setLocalModel(e.target.value)}
+                        disabled={localModels.length === 0}>
+                  {localChoices.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
+            </>
+          )}
+
+          {online && (
+            <>
+              <fieldset className="provider-choice">
+                <legend>Fournisseur</legend>
+                <div className="segmented">
+                  {providers.map((p) => (
+                    <label key={p.id} className={p.id === provider ? 'segment active' : 'segment'}>
+                      <input type="radio" name="provider" value={p.id} checked={p.id === provider}
+                             onChange={() => chooseProvider(p.id)} />
+                      {p.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div className="field">
+                <label htmlFor={ids.key}>Clé API {current?.label}</label>
+                <div className="key-row">
+                  <input id={ids.key} type="password" value={apiKey} placeholder="Collez votre clé"
+                         autoComplete="off" spellCheck={false} aria-describedby={ids.keyHelp}
+                         aria-invalid={keyState.status === 'error'}
+                         onChange={(e) => { setApiKey(e.target.value); setKeyState({ status: 'idle', message: '' }) }}
+                         onBlur={checkKey} />
+                  <button type="button" className="button secondary" onClick={checkKey}
+                          disabled={!apiKey.trim() || keyState.status === 'checking'}>
+                    Vérifier
+                  </button>
+                </div>
+                {keyState.message && (
+                  <p className={`key-status ${keyState.status}`} role={keyState.status === 'error' ? 'alert' : 'status'}>
+                    {keyState.message}
+                  </p>
+                )}
+                <p id={ids.keyHelp} className="hint">
+                  Utilisée pour cet audit uniquement : ni enregistrée, ni journalisée, oubliée au rechargement de la
+                  page. Le code du dépôt est envoyé à {current?.label || 'ce fournisseur'}, et l’usage est facturé
+                  sur votre compte.
+                </p>
+              </div>
+
+              <div className="field inline">
+                <label htmlFor={ids.model}>Modèle</label>
+                <select id={ids.model} value={model} onChange={(e) => setModel(e.target.value)}>
+                  {modelChoices.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
+            </>
           )}
         </fieldset>
 
