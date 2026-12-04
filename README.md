@@ -37,8 +37,13 @@ Chaque axe est un module de `auditor/axes/` (`accessibility.py`, `security.py`, 
 | `MISSION` | ce que l'agent de l'axe doit chercher (ajouté à son prompt système) |
 | `scan(repo)` | vérifications déterministes optionnelles, renvoie des `Finding(..., source="scanner")` |
 
-Pour l'instant, les trois `MISSION` sont minimales et les `scan()` renvoient `[]`. Les pistes du sujet sont en
-TODO en tête de chaque fichier.
+État : **Sécurité** (règles `SEC-*`) et **Accessibilité** (règles `A11Y-*`, WCAG 2.1 AA / RGAA 4.1) sont
+implémentés ; la liste des règles est en tête de chaque module. **Green IT** reste à faire (pistes en TODO en
+tête du fichier). Les helpers communs aux scanners sont dans `auditor/axes/_common.py`.
+
+`tests/fixtures/clean-site/` est un site sans problème connu : aucun scanner ne doit y lever d'alerte.
+`tests/expected_demo_shop.json` liste ce que seul l'agent peut trouver sur la démo, pour évaluer un audit
+complet avec le modèle.
 
 ## Installation
 

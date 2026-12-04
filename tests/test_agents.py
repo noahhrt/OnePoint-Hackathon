@@ -1,3 +1,4 @@
+import contextlib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -20,7 +21,10 @@ def fake_scan(repo):
 
 
 def run(client, **cfg):
-    with mock.patch.object(AXES["security"], "scan", fake_scan):
+    """Workflow tests: the security axis returns fake_scan, the other scanners nothing."""
+    with contextlib.ExitStack() as stack:
+        for axis, module in AXES.items():
+            stack.enter_context(mock.patch.object(module, "scan", fake_scan if axis == "security" else lambda repo: []))
         events = list(Auditor(Repo.load(DEMO), Config(**cfg), client, name="demo").run())
     report = next(e.data["report"] for e in events if e.type == "report")
     return events, report

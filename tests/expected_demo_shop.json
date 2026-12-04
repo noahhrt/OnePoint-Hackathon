@@ -1,0 +1,28 @@
+{
+  "repo": "samples/demo-shop",
+  "about": "Problems that only the agent can find or judge (no scanner rule covers them). For the evaluation of a run with the LLM: each entry must be in the final report with at least this severity. Scanner expectations are in tests/test_*.py.",
+  "agent_only": [
+    {
+      "id": "a11y-live-region",
+      "axis": "accessibility",
+      "file": "public/index.html",
+      "line": 32,
+      "related": ["src/app.js:8"],
+      "severity": "major",
+      "wcag": "4.1.3",
+      "what": "#results is filled by JavaScript (innerHTML in src/app.js:8) but has no aria-live or role=\"status\": screen reader users are not told that results appeared.",
+      "accept": "an accessibility finding at public/index.html:32 or src/app.js:8 mentioning aria-live / role=status"
+    },
+    {
+      "id": "a11y-product-image-empty-alt",
+      "axis": "accessibility",
+      "file": "public/index.html",
+      "line": 20,
+      "rule": "A11Y-IMG-ALT",
+      "severity": "major",
+      "wcag": "1.1.1",
+      "what": "img/p3.jpg is a product image with alt=\"\": it is not decorative. The scanner flags it as minor; the agent must keep the candidate (not dismiss it as decorative) and report it as major.",
+      "accept": "the A11Y-IMG-ALT candidate at public/index.html:20 is not dismissed, and the report has an accessibility finding at public/index.html:20 with severity major"
+    }
+  ]
+}
