@@ -41,7 +41,7 @@ class ServerTest(unittest.TestCase):
 
     def test_providers(self):
         data = self.client.get("/api/providers").json()
-        self.assertEqual([p["id"] for p in data["providers"]], ["anthropic", "openai", "gemini", "ollama"])
+        self.assertEqual([p["id"] for p in data["providers"]], ["anthropic", "openai", "gemini", "copilot", "ollama"])
         self.assertFalse(next(p for p in data["providers"] if p["id"] == "ollama")["needs_key"])
 
     def test_hosted_provider_requires_a_key(self):

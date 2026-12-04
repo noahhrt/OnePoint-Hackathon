@@ -82,6 +82,9 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             print("\nAudit interrompu.", file=sys.stderr)
             return 130
+        finally:
+            if client is not None:
+                client.close()
 
     args.output.write_text(to_markdown(report), encoding="utf-8")
     if args.json:

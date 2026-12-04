@@ -90,7 +90,7 @@ def merge_turns(messages: list[Message]) -> list[tuple[str, str]]:
 class LLMClient:
     """One provider, one model, one API key. Subclasses implement the three methods below."""
 
-    provider = ""        # id: "anthropic", "openai", "gemini", "ollama"
+    provider = ""        # id: "anthropic", "openai", "gemini", "copilot", "ollama"
     label = ""           # name shown to the user
     needs_key = True     # False for a local model
     retries = 2          # extra attempts on network errors, 429 and 5xx
@@ -122,6 +122,9 @@ class LLMClient:
     def check(self) -> None:
         """Raise an LLMError if an audit can't run (key refused, provider down, model missing)."""
         self.list_models()
+
+    def close(self) -> None:
+        """Release what the client holds (a background runtime for Copilot). No-op for HTTP providers."""
 
     # --- shared plumbing ----------------------------------------------------------
     def _redact(self, text: str) -> str:

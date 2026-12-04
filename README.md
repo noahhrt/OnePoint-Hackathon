@@ -7,7 +7,8 @@ fichier et la ligne, puis rédigent un rapport classé par axe, avec une sévér
 mineure) et une piste de correction pour chaque problème.
 
 Deux modes, au choix de l'utilisateur :
-- **Modèle en ligne** : **Claude**, **ChatGPT** ou **Gemini**, avec **sa propre clé API**. Meilleure analyse ; le code
+- **Modèle en ligne** : **Claude**, **ChatGPT**, **Gemini** ou **GitHub Copilot**, avec **sa propre clé API**
+  (pour Copilot : un jeton GitHub fine-grained et un abonnement Copilot). Meilleure analyse ; le code
   du dépôt est envoyé au fournisseur choisi et l'usage est facturé sur le compte de l'utilisateur.
 - **Modèle local** (case « Modèle en ligne » décochée) : via [Ollama](https://ollama.com), sans clé ; le code ne
   quitte pas la machine.
@@ -55,7 +56,8 @@ complet avec le modèle.
 
 ## Installation
 
-Python 3.10+, Node 20+, et une clé API Anthropic, OpenAI ou Google (Gemini) pour le mode en ligne.
+Python 3.11+, Node 20+, et une clé API Anthropic, OpenAI ou Google (Gemini), ou un jeton GitHub avec un abonnement
+Copilot, pour le mode en ligne.
 Pour le mode local, installer [Ollama](https://ollama.com) puis `ollama pull qwen2.5:7b` (laisser Ollama tourner).
 
 ```bash
@@ -81,15 +83,16 @@ En développement de l'interface : `uvicorn server:app --reload --port 8000` et 
 **Ligne de commande** : la clé est lue dans une variable d'environnement, jamais en argument.
 
 ```bash
-export ANTHROPIC_API_KEY=...                                 # ou OPENAI_API_KEY, GEMINI_API_KEY
+export ANTHROPIC_API_KEY=...                                 # ou OPENAI_API_KEY, GEMINI_API_KEY, COPILOT_GITHUB_TOKEN
 python3 -m auditor samples/demo-shop                         # dossier, Claude par défaut
 python3 -m auditor projet.zip -o rapport.md --json rapport.json
 python3 -m auditor https://github.com/org/projet --provider openai --model gpt-5.4
+python3 -m auditor samples/demo-shop --provider copilot              # jeton dans COPILOT_GITHUB_TOKEN
 python3 -m auditor samples/demo-shop --provider ollama               # modèle local, sans clé
 python3 -m auditor samples/demo-shop --no-llm                # sans agent : résultats des scan() seuls
 ```
 
-Modèles par défaut : `claude-sonnet-5-5`, `gpt-5.4-mini`, `gemini-3.5-flash`, `qwen2.5:7b` en local (modifiables dans
+Modèles par défaut : `claude-sonnet-5-5`, `gpt-5.4-mini`, `gemini-3.5-flash`, `auto` pour Copilot, `qwen2.5:7b` en local (modifiables dans
 `auditor/llm/__init__.py`).
 
 `samples/demo-shop` est un petit site volontairement truffé de problèmes sur les trois axes, pour la démo.
@@ -111,7 +114,7 @@ superficiel et sans hooks, et tout est supprimé à la fin de l'audit.
 
 ## Configuration
 
-Copier `auditor.example.json` en `auditor.json`. Clés : `provider` (`anthropic`, `openai`, `gemini`, `ollama`), `model`,
+Copier `auditor.example.json` en `auditor.json`. Clés : `provider` (`anthropic`, `openai`, `gemini`, `copilot`, `ollama`), `model`,
 `ollama_host` (défaut `http://localhost:11434`), `num_ctx` (contexte du modèle local),
 `timeout`, `temperature` (absente : valeur par défaut du fournisseur), `max_tokens`, `max_steps` (étapes par agent,
 25 par défaut ; le nombre est rappelé à l'agent au début de sa tâche), `max_observation_chars`, `axes`, `llm`.
@@ -125,7 +128,7 @@ machine manque de mémoire, baissez les deux ensemble. Les modèles en ligne ont
 
 ```
 auditor/
-  llm/               un adaptateur par fournisseur (anthropic.py, openai.py, gemini.py, ollama.py) derrière base.py
+  llm/               un adaptateur par fournisseur (anthropic.py, openai.py, gemini.py, copilot.py, ollama.py) derrière base.py
   react/             boucle ReAct, indépendante du fournisseur
   repo.py            récupération sûre du dépôt (zip, git), parcours, vue d'ensemble
   repo_tools.py      outils d'exploration des agents : list_files, read_file, search_code
@@ -150,3 +153,11 @@ pytest --cov=auditor --cov=server --cov-report=term-missing
 Sur chaque PR (et chaque push sur `main`), `.github/workflows/ci.yml` lance les tests avec la couverture et
 build l'interface, puis commente la PR : résultats des tests, couverture et taille du build. Le rapport HTML de
 couverture et l'interface construite sont téléchargeables dans les artefacts du run.
+
+### Jeton GitHub pour Copilot
+
+Créer un jeton **fine-grained** (`github_pat_…`) dans GitHub → Settings → Developer settings → Personal access
+tokens, sur un compte qui a un abonnement Copilot. Les jetons classiques (`ghp_…`) ne sont pas acceptés par le SDK.
+Copilot passe par le SDK officiel (`github-copilot-sdk`, installé avec `requirements.txt`) : chaque étape d'agent est
+une session Copilot sans outils (ni modification de fichiers, ni commandes), avec le prompt système de l'agent.
+

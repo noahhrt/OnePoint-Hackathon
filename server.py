@@ -101,6 +101,8 @@ def _run(job: Job, source: dict, workdir: Path, cfg, client: LLMClient | None):
             job.push({"type": "error", "message": job.error})
         job.push({"type": "end", "status": job.status})
         shutil.rmtree(workdir, ignore_errors=True)  # the uploaded code is not kept
+        if client is not None:
+            client.close()  # stops the Copilot runtime; no-op for HTTP providers
         client = None  # the key goes away with the audit
 
 
@@ -240,6 +242,8 @@ async def models(request: Request):
         raise HTTPException(401, str(e))
     except LLMError as e:
         raise HTTPException(502, str(e))
+    finally:
+        await asyncio.to_thread(client.close)
     return {"models": found, "default": DEFAULT_MODELS[provider]}
 
 

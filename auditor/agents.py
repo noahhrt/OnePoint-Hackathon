@@ -62,6 +62,15 @@ Write in French: title (under 10 words), description (what is wrong and why it m
 fix (a concrete change, ideally the corrected code)."""
 
 
+def _is_binary(path) -> bool:
+    """An image, a font, an archive…: a NUL byte in the first 8 KB."""
+    try:
+        with open(path, "rb") as fh:
+            return b"\0" in fh.read(8192)
+    except OSError:
+        return False
+
+
 def _system(axis: str) -> str:
     return f"{AXIS_MODULES[axis].MISSION}\n\n{METHOD}"
 
@@ -167,14 +176,17 @@ class AxisAgent:
                 line = int(line) if line not in (None, "") else None
             except (TypeError, ValueError):
                 line = None
+            if _is_binary(target):
+                line = None   # an image, a font…: the finding is about the whole file, it has no lines
             if line is not None:
                 count = len(target.read_text(encoding="utf-8", errors="replace").splitlines())
                 if not 1 <= line <= count:
                     return f"Error: '{path}' has {count} lines, line {line} does not exist. Check it with read_file."
         cand = next((c for c in self.store.candidates.values() if c.finding.axis == self.axis and not c.dismissed
-                     and path and line and c.finding.file == path and c.finding.line == line), None)
+                     and path and c.finding.file == path and c.finding.line == line), None)
         if cand is not None:
-            return (f"Error: candidate {cand.id} ({cand.finding.title}) is already in the report at {path}:{line}. "
+            where = f"{path}:{line}" if line else path
+            return (f"Error: candidate {cand.id} ({cand.finding.title}) is already in the report for {where}. "
                     "Do not report it again: move on to another file or another problem.")
         try:
             finding = Finding(self.axis, data.get("severity", "major"), str(data.get("title", "")), path, line,

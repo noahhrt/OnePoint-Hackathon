@@ -6,13 +6,13 @@ at reading code, follows instructions and reliably outputs JSON. The team has no
 (companies, developers) usually already have an account with one of the major providers.
 
 ## Decision
-- **Online mode** (default): the user picks a provider among **Anthropic (Claude)**, **OpenAI (ChatGPT)** and
-  **Google (Gemini)**, then a model offered by that provider, and enters **their own API key** ("bring your own
+- **Online mode** (default): the user picks a provider among **Anthropic (Claude)**, **OpenAI (ChatGPT)**,
+  **Google (Gemini)** and **GitHub Copilot**, then a model offered by that provider, and enters **their own API key** ("bring your own
   key").
 - **Local mode** (the "Modèle en ligne" box unticked, or `--provider ollama`): a model installed in **Ollama**
   on the machine, no key, nothing sent outside. Default `qwen2.5:7b`, larger context (`num_ctx` 32768, enough for 25 steps) and a low
   temperature (0.2) to keep a small model on track; one local audit at a time on the server.
-- One thin adapter per provider in `auditor/llm/` (`anthropic.py`, `openai.py`, `gemini.py`, `ollama.py`),
+- One thin adapter per provider in `auditor/llm/` (`anthropic.py`, `openai.py`, `gemini.py`, `copilot.py`, `ollama.py`),
   behind a common interface
   (`chat(messages, schema=None) -> str`, `list_models()`, in `auditor/llm/base.py`). The ReAct loop does not
   know which provider it talks to.
@@ -38,6 +38,15 @@ at reading code, follows instructions and reliably outputs JSON. The team has no
   also validates the key before the audit starts.
 - `temperature` left to the provider's default unless configured: reasoning models refuse other values, and
   Gemini 3 models are tuned for the default.
+
+- **GitHub Copilot** has no public HTTP API (GitHub Models, the former inference API, was retired on
+  July 30, 2026), so `copilot.py` uses the official **Copilot SDK** (`github-copilot-sdk`, Python 3.11+). The
+  user gives a fine-grained GitHub token (`github_pat_…`) from an account with a Copilot subscription; usage
+  counts against that plan. Each agent step is a fresh SDK session with the agent's system prompt (mode
+  `replace`), **no built-in tools** (`available_tools=[]`: no file edits or commands) and `response_schema`
+  for the step JSON. One background runtime per audit, stopped by `close()`; every call has a timeout. Default
+  model `auto` (Copilot chooses). Unofficial routes (reusing an editor's Copilot token) were ruled out: they
+  break without notice and may violate GitHub's terms.
 
 ## Rationale
 - **Quality**: frontier hosted models are much better than small local models at reading code and spotting
