@@ -9,3 +9,4 @@ frontend/dist/
 .DS_Store
 
 Claude_outputs
+eval_runs/

@@ -170,6 +170,11 @@ class AxisAgent:
                 count = len(target.read_text(encoding="utf-8", errors="replace").splitlines())
                 if not 1 <= line <= count:
                     return f"Error: '{path}' has {count} lines, line {line} does not exist. Check it with read_file."
+        cand = next((c for c in self.store.candidates.values() if c.finding.axis == self.axis and not c.dismissed
+                     and path and line and c.finding.file == path and c.finding.line == line), None)
+        if cand is not None:
+            return (f"Error: candidate {cand.id} ({cand.finding.title}) is already in the report at {path}:{line}. "
+                    "Do not report it again: move on to another file or another problem.")
         try:
             finding = Finding(self.axis, data.get("severity", "major"), str(data.get("title", "")), path, line,
                               str(data.get("description", "")).strip(), str(data.get("fix", "")).strip(),
@@ -265,8 +270,12 @@ class Auditor:
                                      "action": step.action, "input": _readable(step.input)[:400],
                                      "observation": (step.observation or "")[:600], "failed": step.failed})
             yield from self._drain()
-            self.notes[axis] = loop.steps[-1].input if loop.answered else \
-                "Budget d'étapes atteint avant la fin de l'exploration."
+            if loop.answered:
+                self.notes[axis] = loop.steps[-1].input
+            elif loop.stuck:
+                self.notes[axis] = "Agent arrêté : il répétait la même action en boucle."
+            else:
+                self.notes[axis] = "Budget d'étapes atteint avant la fin de l'exploration."
         except (ReactError, OllamaError) as e:
             yield from self._drain()
             self.warnings.append(f"Agent {AXES[axis]} interrompu : {e}")

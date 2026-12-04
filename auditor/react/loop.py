@@ -19,6 +19,7 @@ from typing import Any, Iterator
 from auditor.react.tools import Tool
 
 ANSWER = "answer"  # the action that ends the loop
+MAX_REPEATS = 3    # the same call this many times in a row ends the loop (small models get stuck)
 
 STEP_RULES = """\
 Work step by step. Reply with ONE JSON object per step:
@@ -99,7 +100,8 @@ class ReactLoop:
         self.options = options
         self.keep_alive = keep_alive
         self.steps: list[Step] = []
-        self.answered = False  # False after run(): the step budget ran out
+        self.answered = False  # False after run(): the step budget ran out, or the model got stuck
+        self.stuck = False     # True if the loop ended because the model repeated the same call
 
     def _next_step(self, messages: list[dict[str, Any]], fmt: dict[str, Any]) -> dict[str, str]:
         """Ask for one step. A reply that isn't a valid step gets one retry."""
@@ -148,6 +150,7 @@ class ReactLoop:
         messages = [{"role": "system", "content": f"{system}\n\n{tool_listing(tools)}"},
                     {"role": "user", "content": task}]
         seen: dict[tuple[str, str], int] = {}
+        previous, repeats = None, 0
         for number in range(1, self.max_steps + 1):
             step = self._next_step(messages, fmt)
             if step["action"] == ANSWER:
@@ -156,9 +159,25 @@ class ReactLoop:
                 self.answered = True
                 yield done
                 return
+            key = (step["action"], " ".join(step["input"].lower().split()))
+            repeats = repeats + 1 if key == previous else 1
+            previous = key
+            if repeats >= MAX_REPEATS:
+                # A small model that copies its last step ignores every hint: stop here rather
+                # than spend the rest of the budget on the same call.
+                done = Step(number, step["thought"], step["action"], step["input"],
+                            f"Stopped: the same call was made {repeats} times in a row.", True)
+                self.steps.append(done)
+                self.stuck = True
+                yield done
+                return
             observation, failed = self._act(step["action"], step["input"], seen)
             if not failed:
-                seen[(step["action"], " ".join(step["input"].lower().split()))] = number
+                seen[key] = number
+            if repeats == MAX_REPEATS - 1:
+                observation += ("\nYou just made exactly the same call twice. Your next step MUST use another "
+                                "tool or another input (another file, another search), or be \"answer\". "
+                                "Repeating it once more ends your audit.")
             done = Step(number, step["thought"], step["action"], step["input"], observation, failed)
             self.steps.append(done)
             yield done
